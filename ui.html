@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>떠호네 행보캠 · 캠핑크 IoT</title>
+  <style>
+    :root {
+      --bg: #0D1117;
+      --surface: #161B22;
+      --card: #1C2330;
+      --border: #2D3748;
+      --text: #F0F6FC;
+      --sub: #8B949E;
+
+      --amber: #F59E0B;
+      --amber-bg: #3B2B0C;
+      --cyan: #06B6D4;
+      --cyan-bg: #0D2E38;
+      --purple: #8B5CF6;
+      --purple-bg: #261B42;
+      --indigo: #6366F1;
+      --indigo-bg: #1E2042;
+      --green: #10B981;
+      --red: #EF4444;
+      --red-bg: #3F1D24;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 14px 14px 36px;
+      max-width: 520px;
+      margin-inline: auto;
+    }
+
+    /* 상단 헤더 (CYD 패널 감성 그대로) */
+    .topbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--amber);
+      flex-shrink: 0;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .dot.ok { background: var(--green); color: var(--green); }
+    .dot.err { background: var(--red); color: var(--red); }
+    .brand-title { font-size: 1.02rem; font-weight: 700; white-space: nowrap; }
+    .brand-sub { font-size: 0.78rem; color: var(--sub); white-space: nowrap; }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.96); }
+
+    .btn-alloff {
+      background: var(--red-bg);
+      border: 1px solid var(--red);
+      color: var(--red);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* 상태 정보 바 */
+    .meta-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 0 4px 12px;
+      font-size: 0.76rem;
+      color: var(--sub);
+      flex-wrap: wrap;
+    }
+    .meta-actions { display: flex; gap: 6px; }
+    .btn-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .temp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.74rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--sub);
+    }
+    .temp-pill.cool { border-color: var(--green); color: var(--green); }
+    .temp-pill.warm { border-color: var(--amber); color: var(--amber); }
+    .temp-pill.hot  { border-color: var(--red);   color: var(--red); }
+
+    /* 섹션 타이틀 */
+    .section-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--sub);
+      margin: 14px 2px 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* 조명 카드 (3열 대형 카드) */
+    .light-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    /* 장치 카드 (3열 x 2행) */
+    .device-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: var(--text);
+      min-height: 92px;
+      text-align: center;
+    }
+    .card-icon { font-size: 1.35rem; line-height: 1; }
+    .card-title { font-size: 0.92rem; font-weight: 700; }
+    .card-state { font-size: 0.75rem; color: var(--sub); font-weight: 600; }
+
+    /* 테마별 활성 상태 */
+    .card.on.amber { background: var(--amber-bg); border-color: var(--amber); }
+    .card.on.amber .card-state { color: var(--amber); }
+
+    .card.on.cyan { background: var(--cyan-bg); border-color: var(--cyan); }
+    .card.on.cyan .card-state { color: var(--cyan); }
+
+    .card.on.purple { background: var(--purple-bg); border-color: var(--purple); }
+    .card.on.purple .card-state { color: var(--purple); }
+
+    /* 밝기 디머 슬라이더 패널 (켜진 조명들만 깔끔하게 표시) */
+    .dimmer-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .dimmer-box {
+      background: var(--surface);
+      border: 1px solid var(--amber);
+      border-radius: 12px;
+      padding: 11px 14px;
+    }
+    .dimmer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .dimmer-val { color: var(--amber); font-size: 0.95rem; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+      height: 6px;
+      cursor: pointer;
+    }
+
+    /* 접이식 로그 */
+    details {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    summary {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--sub);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .log-box {
+      margin-top: 10px;
+      background: #05080d;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      color: #94a3b8;
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--surface);
+      border: 1px solid var(--amber);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span id="connDot" class="dot"></span>
+      <div>
+        <div class="brand-title">🚐 떠호네 행보캠</div>
+        <div class="brand-sub" id="connText">연결 확인 중...</div>
+      </div>
+    </div>
+    <button class="btn-alloff" onclick="allLightsOffAndSleep()">🌙 전체소등</button>
+  </header>
+
+  <div class="meta-bar">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span id="tempPill" class="temp-pill">🌡️ -°C</span>
+      <span id="powerPill" class="temp-pill">⚡ 확인중</span>
+      <span id="netInfo">wlan0: - · wlan1: -</span>
+    </div>
+    <div class="meta-actions">
+      <button class="btn-chip" onclick="manualSync()">🔄 동기화</button>
+      <button class="btn-chip" onclick="syncTime()">🕒 시간</button>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <span>💡 조명</span>
+    <span style="font-size:0.74rem;font-weight:500;">켜면 아래에 밝기 조절바 표시</span>
+  </div>
+  <div class="light-grid" id="lightGrid"></div>
+  <div class="dimmer-wrap" id="dimmerWrap"></div>
+
+  <div class="section-title">⚡ 장치</div>
+  <div class="device-grid" id="deviceGrid"></div>
+
+  <details>
+    <summary>
+      <span>📡 통신 로그 및 중계 정보</span>
+      <span id="targetLabel" style="font-size:0.72rem;">-</span>
+    </summary>
+    <div class="log-box" id="logBox">초기화 중...</div>
+  </details>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // CYD 패널(include/config.h)과 100% 동일한 차량별 채널 구성
+    const LIGHT_CARDS = [
+      { id: "mood",   title: "무드등", icon: "✨", division: "LED", channel: 1, chanelIsString: false, isDimmable: true,  fixedOnValue: 100, excludeFromAll: false, theme: "amber" },
+      { id: "main",   title: "메인등", icon: "💡", division: "LED", channel: 2, chanelIsString: false, isDimmable: true,  fixedOnValue: 100, excludeFromAll: false, theme: "amber" },
+      { id: "awning", title: "어닝등", icon: "🏕️", division: "LED", channel: 4, chanelIsString: false, isDimmable: true,  fixedOnValue: 100, excludeFromAll: false, theme: "amber" },
+    ];
+
+    const DEVICE_CARDS = [
+      { id: "inv2k",  title: "2K 인버터", icon: "🔋", division: "LED",      channel: 3, chanelIsString: false, isDimmable: false, fixedOnValue: 100, excludeFromAll: true, theme: "cyan"   },
+      { id: "inv",    title: "인버터",    icon: "⚡", division: "INVERTOR", channel: 1, chanelIsString: true,  isDimmable: false, fixedOnValue: 1,   excludeFromAll: true, theme: "cyan"   },
+      { id: "frige",  title: "냉장고",    icon: "❄️", division: "FRIGE",    channel: 1, chanelIsString: true,  isDimmable: false, fixedOnValue: 1,   excludeFromAll: true, theme: "cyan"   },
+      { id: "pump",   title: "물펌프",    icon: "💧", division: "PUMP",     channel: 1, chanelIsString: true,  isDimmable: false, fixedOnValue: 1,   excludeFromAll: true, theme: "cyan"   },
+      { id: "cigar",  title: "시거잭",    icon: "🔌", division: "CIGAR",    channel: 1, chanelIsString: true,  isDimmable: false, fixedOnValue: 1,   excludeFromAll: true, theme: "amber"  },
+      { id: "tv",     title: "TV",        icon: "📺", division: "TV",       channel: 1, chanelIsString: true,  isDimmable: false, fixedOnValue: 1,   excludeFromAll: true, theme: "purple" },
+    ];
+
+    const ALL_CARDS = [...LIGHT_CARDS, ...DEVICE_CARDS];
+
+    // 각 카드 상태 + 마지막 밝기 기억 (localStorage)
+    const cardState = {};
+    for (const c of ALL_CARDS) {
+      const savedBr = Number(localStorage.getItem(`campink_br_${c.channel}`)) || 100;
+      cardState[c.id] = {
+        on: false,
+        brightness: Math.min(100, Math.max(5, savedBr)),
+      };
+    }
+
+    let isDraggingSlider = false;
+    let lastCmdMs = 0;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function addLog(msg) {
+      const box = document.getElementById("logBox");
+      const ts = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+      box.textContent = `[${ts}] ${msg}\n` + box.textContent.slice(0, 2500);
+    }
+
+    function saveBrightness(ch, val) {
+      if (val > 0) {
+        const clamped = Math.min(100, Math.max(5, val));
+        localStorage.setItem(`campink_br_${ch}`, String(clamped));
+      }
+    }
+
+    async function sendDivisionCmd(division, channel, chanelIsString, value) {
+      lastCmdMs = Date.now();
+      const payload = {
+        division,
+        Chanel: chanelIsString ? String(channel) : Number(channel),
+        Value: Number(value),
+      };
+      return sendRawJson(payload);
+    }
+
+    async function sendRawJson(payload) {
+      lastCmdMs = Date.now();
+      const q = encodeURIComponent(JSON.stringify(payload));
+      addLog(`REQ -> ${JSON.stringify(payload)}`);
+      try {
+        const res = await fetch(`/json?j=${q}`);
+        const text = await res.text();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        addLog(`RES <- ${text.replace(/\s+/g, " ").slice(0, 160)}`);
+        return true;
+      } catch (err) {
+        addLog(`ERR !! ${err.message}`);
+        showToast("컨트롤러 통신 오류");
+        return false;
+      }
+    }
+
+    function renderCards() {
+      document.getElementById("lightGrid").innerHTML = LIGHT_CARDS.map((c) => {
+        const st = cardState[c.id];
+        const stateText = st.on ? `켜짐 ${st.brightness}%` : `꺼짐 (${st.brightness}%)`;
+        return `
+          <button class="card ${c.theme} ${st.on ? "on" : ""}" onclick="toggleCard('${c.id}')">
+            <span class="card-icon">${c.icon}</span>
+            <span class="card-title">${c.title}</span>
+            <span class="card-state">${stateText}</span>
+          </button>
+        `;
+      }).join("");
+
+      document.getElementById("deviceGrid").innerHTML = DEVICE_CARDS.map((c) => {
+        const st = cardState[c.id];
+        return `
+          <button class="card ${c.theme} ${st.on ? "on" : ""}" onclick="toggleCard('${c.id}')">
+            <span class="card-icon">${c.icon}</span>
+            <span class="card-title">${c.title}</span>
+            <span class="card-state">${st.on ? "켜짐" : "꺼짐"}</span>
+          </button>
+        `;
+      }).join("");
+
+      renderDimmers();
+    }
+
+    function renderDimmers() {
+      const wrap = document.getElementById("dimmerWrap");
+      const activeLights = LIGHT_CARDS.filter((c) => c.isDimmable && cardState[c.id].on);
+      if (activeLights.length === 0) {
+        wrap.innerHTML = "";
+        return;
+      }
+      wrap.innerHTML = activeLights.map((c) => {
+        const st = cardState[c.id];
+        return `
+          <div class="dimmer-box">
+            <div class="dimmer-head">
+              <span>${c.icon} ${c.title} 밝기</span>
+              <span class="dimmer-val" id="dimVal-${c.id}">${st.brightness}%</span>
+            </div>
+            <input type="range" min="0" max="100" step="5" value="${st.brightness}"
+              oninput="onDimmerInput('${c.id}', Number(this.value))"
+              onchange="onDimmerCommit('${c.id}', Number(this.value))" />
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function toggleCard(id) {
+      const c = ALL_CARDS.find((x) => x.id === id);
+      if (!c) return;
+      const st = cardState[id];
+      st.on = !st.on;
+      const val = st.on ? (c.isDimmable ? st.brightness : c.fixedOnValue) : 0;
+      renderCards();
+
+      const ok = await sendDivisionCmd(c.division, c.channel, c.chanelIsString, val);
+      if (ok) showToast(`${c.title} ${st.on ? "켜짐" : "꺼짐"}`);
+    }
+
+    function onDimmerInput(id, val) {
+      isDraggingSlider = true;
+      const el = document.getElementById(`dimVal-${id}`);
+      if (el) el.textContent = `${val}%`;
+    }
+
+    async function onDimmerCommit(id, val) {
+      isDraggingSlider = false;
+      const c = LIGHT_CARDS.find((x) => x.id === id);
+      if (!c) return;
+      const st = cardState[id];
+      if (val > 0) {
+        st.on = true;
+        st.brightness = val;
+        saveBrightness(c.channel, val);
+      } else {
+        st.on = false;
+      }
+      renderCards();
+      const ok = await sendDivisionCmd("LED", c.channel, false, val);
+      if (ok) showToast(`${c.title} ${val > 0 ? val + "%" : "꺼짐"}`);
+    }
+
+    // CYD 패널과 동일: 2K 인버터(LED Ch 3) 제외하고 조명만 개별 OFF + 취침모드 ON
+    async function allLightsOffAndSleep() {
+      let allOk = true;
+      for (const c of LIGHT_CARDS) {
+        if (c.excludeFromAll) continue;
+        cardState[c.id].on = false;
+        const ok = await sendDivisionCmd("LED", c.channel, false, 0);
+        if (!ok) allOk = false;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      renderCards();
+      const okSleep = await sendDivisionCmd("SLEEP", 1, true, 1);
+      showToast(allOk && okSleep ? "전체소등 · 취침모드 완료" : "일부 명령 오류");
+    }
+
+    async function syncTime() {
+      const now = new Date();
+      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const pad = (n) => String(n).padStart(2, "0");
+      const formatted = `${now.getFullYear()}:${pad(now.getMonth() + 1)}:${pad(now.getDate())}:${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}:${days[now.getDay()]}`;
+      const ok = await sendRawJson({ division: "TIME", NOW_TIME: formatted });
+      if (ok) showToast("시간 동기화 완료");
+    }
+
+    async function refreshHealth() {
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        document.getElementById("netInfo").textContent =
+          `wlan0: ${data.wlan0_ip || "미연결"} · wlan1: ${data.outbound_ip || "미연결"}`;
+        document.getElementById("targetLabel").textContent = data.target_base_url || "-";
+        const pill = document.getElementById("tempPill");
+        if (typeof data.cpu_temp_c === "number") {
+          const t = data.cpu_temp_c;
+          pill.textContent = `🌡️ ${t.toFixed(1)}°C`;
+          pill.className = "temp-pill " + (t >= 75 ? "hot" : t >= 60 ? "warm" : "cool");
+        } else {
+          pill.textContent = "🌡️ -°C";
+          pill.className = "temp-pill";
+        }
+        const powerPill = document.getElementById("powerPill");
+        if (data.power && data.power.label) {
+          powerPill.textContent = `⚡ ${data.power.label}`;
+          powerPill.title = `throttled=${data.power.raw}`;
+          powerPill.className = "temp-pill " + (
+            data.power.status === "undervoltage" ? "hot" :
+            data.power.status === "past_undervoltage" ? "warm" : "cool"
+          );
+        } else {
+          powerPill.textContent = "⚡ -";
+          powerPill.className = "temp-pill";
+        }
+        return Boolean(data.outbound_ip);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // 페이지 진입 1회 + 동기화 버튼 클릭 시에만 GET /Request 호출 (컨트롤러 취침모드 유지)
+    async function syncFromController(showFeedback = false) {
+      const dot = document.getElementById("connDot");
+      const text = document.getElementById("connText");
+      try {
+        const res = await fetch("/Request");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        for (const c of ALL_CARDS) {
+          if (c.division === "LED") {
+            const flag = data[`ledFlag${c.channel}`];
+            const val = data[`ledValue${c.channel}`];
+            if (flag !== undefined) {
+              cardState[c.id].on = Number(flag) !== 0;
+              if (c.isDimmable && val !== undefined && Number(val) > 0) {
+                cardState[c.id].brightness = Number(val);
+                saveBrightness(c.channel, Number(val));
+              }
+            }
+          } else if (data[c.division] !== undefined) {
+            cardState[c.id].on = Number(data[c.division]) !== 0;
+          }
+        }
+
+        renderCards();
+        dot.className = "dot ok";
+        text.textContent = "컨트롤러 연결됨";
+        if (showFeedback) {
+          addLog("GET /Request 동기화 완료");
+          showToast("상태 동기화 완료");
+        }
+      } catch (err) {
+        dot.className = "dot err";
+        text.textContent = "컨트롤러 응답 없음";
+        if (showFeedback) {
+          addLog(`동기화 실패: ${err.message}`);
+          showToast("컨트롤러 연결 확인 필요");
+        }
+      }
+    }
+
+    async function manualSync() {
+      await refreshHealth();
+      await syncFromController(true);
+    }
+
+    renderCards();
+    refreshHealth();
+    syncFromController(false);
+    setInterval(refreshHealth, 15000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,2355 @@
+title: 떠호네 행보캠
+views:
+  - title: 떠호네 행보캠
+    path: home
+    icon: mdi:rv-truck
+    type: sections
+    max_columns: 2
+    dense_section_placement: true
+    sections:
+      # ─── 1단: 차량 상태 & 날씨 칩 (탭하면 배터리 상세 / 날씨·일출일몰·예보·위치변경 펼침) ───
+      - type: grid
+        column_span: 2
+        cards:
+          # 일산화탄소(CO) 감지 시 최상단에 빨간 긴급 배너 자동 표시
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: binary_sensor.0xa4c1381bf345ffff_carbon_monoxide
+                    state: "on"
+                  - condition: numeric_state
+                    entity: sensor.0xa4c1381bf345ffff_co
+                    above: 30
+            card:
+              type: custom:mushroom-template-card
+              entity: sensor.0xa4c1381bf345ffff_co
+              primary: "🚨 일산화탄소(CO) 감지 위험!"
+              secondary: "현재 {{ states('sensor.0xa4c1381bf345ffff_co') }} ppm · 즉시 환기하고 히터·가스 기기를 확인하세요"
+              icon: mdi:alert-octagon
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: more-info
+              card_mod:
+                style: |
+                  @keyframes dangerPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.55); border-color: rgba(239,68,68,0.95); }
+                    50% { box-shadow: 0 0 22px 4px rgba(239,68,68,0.45); border-color: rgba(252,165,165,1); }
+                  }
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.42), rgba(15,23,42,0.94)) !important;
+                    backdrop-filter: blur(12px);
+                    border: 1.5px solid rgba(239,68,68,0.95) !important;
+                    animation: dangerPulse 1.6s ease-in-out infinite;
+                  }
+
+          # 아웃트리거 펼쳐짐(자석 떨어짐) 시 최상단에 빨간 경고 배너 자동 표시
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: binary_sensor.0xa4c1380b70e17d22_contact
+                state: "on"
+            card:
+              type: custom:mushroom-template-card
+              entity: binary_sensor.0xa4c1380b70e17d22_contact
+              primary: "⚠️ 아웃트리거 펼쳐짐"
+              secondary: "출발 전 아웃트리거가 완전히 접혔는지 반드시 확인하세요"
+              icon: mdi:car-lifted-pickup
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: more-info
+              card_mod:
+                style: |
+                  @keyframes outriggerPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.45); }
+                    50% { box-shadow: 0 0 18px 3px rgba(239,68,68,0.38); }
+                  }
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.30), rgba(15,23,42,0.94)) !important;
+                    backdrop-filter: blur(12px);
+                    border: 1px solid rgba(239,68,68,0.80) !important;
+                    animation: outriggerPulse 2s ease-in-out infinite;
+                  }
+
+          # 컨트롤러 통신 이상(502 / wlan1 끊김) 시에만 최상단에 빨간 원인 배너 자동 표시
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae
+                state_not: "정상 연결"
+            card:
+              type: custom:mushroom-template-card
+              primary: "⚠️ 캠핑크 컨트롤러 통신 끊김"
+              secondary: "{{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae') }} · 탭하면 재연결/동기화"
+              icon: mdi:wifi-alert
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa
+              card_mod:
+                style: |
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.28), rgba(18,25,38,0.96)) !important;
+                    border: 1px solid rgba(239,68,68,0.75) !important;
+                  }
+
+          # 최상단 슬림 글래스 헤더 카드 (떠호네 행보캠 요약 + 하단 실시간 배터리 프로그레스 바)
+          - type: custom:mushroom-template-card
+            grid_options:
+              columns: full
+            primary: "🚐 떠호네 행보캠 · {{ states('input_text.campink_location_name') or '경기도 화성시' }}"
+            secondary: >-
+              {% set pct = states('sensor.dabat_total_battery') | float(-1) %}
+              {% set p = states('sensor.dabat_total_power') | float(0) | round(0) | int %}
+              {% set w = 'weather.met_no_37_1995_126_8313' %}
+              {% set s = as_timestamp(states('sensor.sun_next_setting'), 0) %}
+              🔋 {{ (pct | round(1)) ~ '%' if pct >= 0 else '대기' }} ({{ p }}W) · 🌡️ 야외 {{ state_attr(w, 'temperature') }}°C · 🌇 일몰 {{ s | timestamp_custom('%H:%M', true) if s > 0 else '-' }}
+            icon: mdi:rv-truck
+            icon_color: amber
+            tap_action:
+              action: perform-action
+              perform_action: input_boolean.toggle
+              target:
+                entity_id: input_boolean.show_battery_detail
+            card_mod:
+              style: |
+                {% set pct = states('sensor.dabat_total_battery') | float(0) %}
+                {% set bar_color = '#10B981' if pct >= 50 else ('#F59E0B' if pct >= 25 else '#EF4444') %}
+                ha-card {
+                  background:
+                    linear-gradient(90deg, {{ bar_color }} {{ pct | round(0) }}%, rgba(148,163,184,0.16) {{ pct | round(0) }}%) bottom / 100% 3px no-repeat,
+                    linear-gradient(135deg, rgba(245,158,11,0.16) 0%, rgba(14,116,144,0.14) 50%, rgba(15,23,42,0.94) 100%) !important;
+                  backdrop-filter: blur(14px);
+                  border: 1px solid rgba(245, 158, 11, 0.30) !important;
+                  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.10) !important;
+                  transition: transform 0.15s ease !important;
+                }
+                ha-card:active { transform: scale(0.98); }
+
+          - type: custom:mushroom-chips-card
+            alignment: justify
+            grid_options:
+              columns: full
+            chips:
+              # [실제 데이터] daBat600 인산철 배터리 (탭 시 2팩 상세 펼침)
+              - type: template
+                entity: sensor.dabat_total_battery
+                icon: >-
+                  {% if is_state('binary_sensor.dl_02020224032507019_charging', 'on') or is_state('binary_sensor.dl_02020224032507022_charging', 'on') %}
+                    mdi:battery-charging
+                  {% else %}
+                    mdi:battery-high
+                  {% endif %}
+                icon_color: >-
+                  {% set pct = states('sensor.dabat_total_battery') | float(-1) %}
+                  {% if pct < 0 %}grey{% elif pct >= 50 %}green{% elif pct >= 25 %}amber{% else %}red{% endif %}
+                content: >-
+                  {% set pct = states('sensor.dabat_total_battery') | float(-1) %}
+                  {% set v1 = states('sensor.dl_02020224032507019_voltage') | float(-1) %}
+                  {% set v2 = states('sensor.dl_02020224032507022_voltage') | float(-1) %}
+                  {% set v = ((v1 + v2) / 2) if (v1 >= 0 and v2 >= 0) else (v1 if v1 >= 0 else v2) %}
+                  {% set p = states('sensor.dabat_total_power') | float(0) | round(0) | int %}
+                  {% if pct >= 0 %}
+                    {{ pct | round(1) }}% · {{ (v | round(1)) ~ 'V · ' if v >= 0 else '' }}{{ p }}W
+                  {% else %}
+                    배터리 연결중
+                  {% endif %}
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_battery_detail
+
+              # [실제 데이터] 야외 날씨 칩 (탭 시 지역 · 일출/일몰 · 5일 예보 · 위치변경 펼침)
+              - type: template
+                icon: mdi:weather-partly-cloudy
+                icon_color: light-blue
+                content: >-
+                  {% set w = 'weather.met_no_37_1995_126_8313' %}
+                  {% set cond = {
+                    'sunny': '맑음', 'clear-night': '맑음', 'partlycloudy': '구름조금',
+                    'cloudy': '흐림', 'rainy': '비', 'pouring': '호우',
+                    'snowy': '눈', 'snowy-rainy': '진눈깨비', 'fog': '안개',
+                    'windy': '강풍', 'lightning': '번개', 'lightning-rainy': '뇌우'
+                  } %}
+                  {{ cond.get(states(w), states(w)) }} {{ state_attr(w, 'temperature') }}°C
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_weather_forecast
+
+              # [실제 데이터] 지그비 거실 온습도 센서 (탭 시 거실·벙커 온습도 상세 펼침)
+              - type: template
+                entity: sensor.0xa4c138f838529f5d_temperature
+                icon: mdi:home-thermometer-outline
+                icon_color: >-
+                  {% set t = states('sensor.0xa4c138f838529f5d_temperature') | float(-999) %}
+                  {% if t == -999 %}grey{% elif t >= 29 %}red{% elif t <= 15 %}light-blue{% else %}green{% endif %}
+                content: >-
+                  {% set t = states('sensor.0xa4c138f838529f5d_temperature') | float(-999) %}
+                  {% set h = states('sensor.0xa4c138f838529f5d_humidity') | float(-1) %}
+                  {% if t != -999 and h >= 0 %}
+                    거실 {{ t | round(1) }}°C · 💧{{ h | round(0) | int }}%
+                  {% elif t != -999 %}
+                    거실 {{ t | round(1) }}°C
+                  {% else %}
+                    거실 대기
+                  {% endif %}
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_indoor_detail
+
+              # [실제 데이터] 지그비 벙커 온습도 센서 (탭 시 거실·벙커 온습도 상세 펼침)
+              - type: template
+                entity: sensor.0xa4c13846133920c5_temperature
+                icon: mdi:bed-outline
+                icon_color: >-
+                  {% set t = states('sensor.0xa4c13846133920c5_temperature') | float(-999) %}
+                  {% if t == -999 %}grey{% elif t >= 29 %}red{% elif t <= 15 %}light-blue{% else %}cyan{% endif %}
+                content: >-
+                  {% set t = states('sensor.0xa4c13846133920c5_temperature') | float(-999) %}
+                  {% set h = states('sensor.0xa4c13846133920c5_humidity') | float(-1) %}
+                  {% if t != -999 and h >= 0 %}
+                    벙커 {{ t | round(1) }}°C · 💧{{ h | round(0) | int }}%
+                  {% elif t != -999 %}
+                    벙커 {{ t | round(1) }}°C
+                  {% else %}
+                    벙커 대기
+                  {% endif %}
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_indoor_detail
+
+              # [실제 데이터] 지그비 아웃트리거 자석 센서 (off=자석 붙음/접힘, on=떨어짐/펼쳐짐)
+              - type: template
+                entity: binary_sensor.0xa4c1380b70e17d22_contact
+                icon: mdi:car-lifted-pickup
+                icon_color: >-
+                  {% if is_state('binary_sensor.0xa4c1380b70e17d22_contact', 'off') %}green
+                  {% elif is_state('binary_sensor.0xa4c1380b70e17d22_contact', 'on') %}red
+                  {% else %}grey{% endif %}
+                content: >-
+                  {% if is_state('binary_sensor.0xa4c1380b70e17d22_contact', 'off') %}아웃트리거 접힘
+                  {% elif is_state('binary_sensor.0xa4c1380b70e17d22_contact', 'on') %}아웃트리거 펼쳐짐
+                  {% else %}아웃트리거 대기{% endif %}
+                tap_action:
+                  action: more-info
+
+              # [실제 데이터] 지그비 일산화탄소(CO) 센서
+              - type: template
+                entity: sensor.0xa4c1381bf345ffff_co
+                icon: >-
+                  {% set co = states('sensor.0xa4c1381bf345ffff_co') | float(-1) %}
+                  {% if is_state('binary_sensor.0xa4c1381bf345ffff_carbon_monoxide', 'on') or co >= 30 %}
+                    mdi:alert-octagon
+                  {% else %}
+                    mdi:shield-check
+                  {% endif %}
+                icon_color: >-
+                  {% set co = states('sensor.0xa4c1381bf345ffff_co') | float(-1) %}
+                  {% if is_state('binary_sensor.0xa4c1381bf345ffff_carbon_monoxide', 'on') or co >= 30 %}red
+                  {% elif co >= 10 %}amber
+                  {% elif co >= 0 %}green
+                  {% else %}grey{% endif %}
+                content: >-
+                  {% set co = states('sensor.0xa4c1381bf345ffff_co') | float(-1) %}
+                  {% if is_state('binary_sensor.0xa4c1381bf345ffff_carbon_monoxide', 'on') or co >= 30 %}
+                    CO 위험 {{ co | round(0) | int }}ppm
+                  {% elif co >= 0 %}
+                    CO {{ co | round(0) | int }}ppm
+                  {% else %}
+                    CO 대기
+                  {% endif %}
+                tap_action:
+                  action: more-info
+
+          # 거실/벙커 칩 탭 시 펼쳐지는 실내 온습도 상세 패널 (온도·습도 각각 그래프 확인)
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_indoor_detail
+                state: "on"
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c138f838529f5d_temperature
+                  primary: >-
+                    {% set t = states('sensor.0xa4c138f838529f5d_temperature') | float(-999) %}
+                    거실 온도 · {{ (t | round(1)) ~ '°C' if t != -999 else '대기' }}
+                  secondary: "배터리 {{ states('sensor.0xa4c138f838529f5d_battery') | round(0) | int }}% · 탭하여 그래프"
+                  icon: mdi:home-thermometer-outline
+                  icon_color: green
+                  tap_action:
+                    action: more-info
+
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c138f838529f5d_humidity
+                  primary: >-
+                    {% set h = states('sensor.0xa4c138f838529f5d_humidity') | float(-1) %}
+                    거실 습도 · {{ (h | round(1)) ~ '%' if h >= 0 else '대기' }}
+                  secondary: >-
+                    {% set h = states('sensor.0xa4c138f838529f5d_humidity') | float(-1) %}
+                    {% if h < 0 %}연결 대기{% elif h < 35 %}건조 · 탭하여 그래프{% elif h > 65 %}습함 · 탭하여 그래프{% else %}쾌적 · 탭하여 그래프{% endif %}
+                  icon: mdi:water-percent
+                  icon_color: cyan
+                  tap_action:
+                    action: more-info
+
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c13846133920c5_temperature
+                  primary: >-
+                    {% set t = states('sensor.0xa4c13846133920c5_temperature') | float(-999) %}
+                    벙커 온도 · {{ (t | round(1)) ~ '°C' if t != -999 else '대기' }}
+                  secondary: "배터리 {{ states('sensor.0xa4c13846133920c5_battery') | round(0) | int }}% · 탭하여 그래프"
+                  icon: mdi:bed-outline
+                  icon_color: green
+                  tap_action:
+                    action: more-info
+
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c13846133920c5_humidity
+                  primary: >-
+                    {% set h = states('sensor.0xa4c13846133920c5_humidity') | float(-1) %}
+                    벙커 습도 · {{ (h | round(1)) ~ '%' if h >= 0 else '대기' }}
+                  secondary: >-
+                    {% set h = states('sensor.0xa4c13846133920c5_humidity') | float(-1) %}
+                    {% if h < 0 %}연결 대기{% elif h < 35 %}건조 · 탭하여 그래프{% elif h > 65 %}습함 · 탭하여 그래프{% else %}쾌적 · 탭하여 그래프{% endif %}
+                  icon: mdi:water-percent
+                  icon_color: cyan
+                  tap_action:
+                    action: more-info
+
+          # 배터리 칩 탭 시 펼쳐지는 daBat600 2팩 상세 패널 + 통합 그래프 + 순차 새로고침
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_battery_detail
+                state: "on"
+            card:
+              type: vertical-stack
+              cards:
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: >-
+                        {% set b = states('sensor.dl_02020224032507019_battery') | float(-1) %}
+                        팩 #1 (7019) · {{ (b | round(1)) ~ '%' if b >= 0 else '연결 대기' }}
+                      secondary: >-
+                        {% set b = states('sensor.dl_02020224032507019_battery') | float(-1) %}
+                        {% if b >= 0 %}
+                          {{ states('sensor.dl_02020224032507019_voltage') | float(0) | round(2) }}V · {{ states('sensor.dl_02020224032507019_current') | float(0) | round(1) }}A ({{ states('sensor.dl_02020224032507019_power') | float(0) | round(0) | int }}W)
+                          온도 {{ states('sensor.dl_02020224032507019_temperature') | float(0) | round(1) }}°C · 셀편차 {{ (states('sensor.dl_02020224032507019_delta_cell_voltage') | float(0) * 1000) | round(0) | int }}mV
+                        {% else %}
+                          블루투스 재연결 대기 중
+                        {% endif %}
+                      icon: mdi:battery-high
+                      icon_color: "{{ 'green' if states('sensor.dl_02020224032507019_battery') | float(-1) >= 0 else 'grey' }}"
+                      multiline_secondary: true
+                      tap_action:
+                        action: more-info
+                      entity: sensor.dl_02020224032507019_battery
+
+                    - type: custom:mushroom-template-card
+                      primary: >-
+                        {% set b = states('sensor.dl_02020224032507022_battery') | float(-1) %}
+                        팩 #2 (7022) · {{ (b | round(1)) ~ '%' if b >= 0 else '연결 대기' }}
+                      secondary: >-
+                        {% set b = states('sensor.dl_02020224032507022_battery') | float(-1) %}
+                        {% if b >= 0 %}
+                          {{ states('sensor.dl_02020224032507022_voltage') | float(0) | round(2) }}V · {{ states('sensor.dl_02020224032507022_current') | float(0) | round(1) }}A ({{ states('sensor.dl_02020224032507022_power') | float(0) | round(0) | int }}W)
+                          온도 {{ states('sensor.dl_02020224032507022_temperature') | float(0) | round(1) }}°C · 셀편차 {{ (states('sensor.dl_02020224032507022_delta_cell_voltage') | float(0) * 1000) | round(0) | int }}mV
+                        {% else %}
+                          블루투스 재연결 대기 중
+                        {% endif %}
+                      icon: mdi:battery-high
+                      icon_color: "{{ 'green' if states('sensor.dl_02020224032507022_battery') | float(-1) >= 0 else 'grey' }}"
+                      multiline_secondary: true
+                      tap_action:
+                        action: more-info
+                      entity: sensor.dl_02020224032507022_battery
+
+                - type: history-graph
+                  title: "통합 배터리 추이 (1,200Ah · 최근 24시간)"
+                  hours_to_show: 24
+                  entities:
+                    - entity: sensor.dabat_total_battery
+                      name: 통합 잔량
+                    - entity: sensor.dabat_total_power
+                      name: 통합 전력
+                  card_mod:
+                    style: |
+                      ha-card {
+                        background: linear-gradient(145deg, rgba(16,185,129,0.08), rgba(18,25,38,0.96)) !important;
+                        border-color: rgba(16,185,129,0.25) !important;
+                      }
+
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: "BMS 2팩 순차 새로고침"
+                      secondary: "5초 간격 재조회"
+                      icon: mdi:battery-sync
+                      icon_color: cyan
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.refresh_bms_packs
+
+                    - type: custom:mushroom-template-card
+                      primary: "배터리 상세 접기 ▲"
+                      secondary: "닫기"
+                      icon: mdi:chevron-up
+                      icon_color: grey
+                      tap_action:
+                        action: perform-action
+                        perform_action: input_boolean.turn_off
+                        target:
+                          entity_id: input_boolean.show_battery_detail
+
+          # 날씨 칩 탭 시 펼쳐지는 지역 · 일출/일몰 · 폴드8 위치변경 + 5일 예보 패널
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_weather_forecast
+                state: "on"
+            card:
+              type: vertical-stack
+              cards:
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: "📍 {{ states('input_text.campink_location_name') or '경기도 화성시' }}"
+                      secondary: >-
+                        {% set r = as_timestamp(states('sensor.sun_next_rising'), 0) %}
+                        {% set s = as_timestamp(states('sensor.sun_next_setting'), 0) %}
+                        🌅 일출 {{ r | timestamp_custom('%H:%M', true) if r > 0 else '-' }} · 🌇 일몰 {{ s | timestamp_custom('%H:%M', true) if s > 0 else '-' }}
+                      icon: mdi:map-marker
+                      icon_color: light-blue
+                      multiline_secondary: true
+                    - type: custom:mushroom-template-card
+                      primary: "폴드8 위치로 변경"
+                      secondary: "현재 GPS로 날씨·일출/일몰 갱신"
+                      icon: mdi:crosshairs-gps
+                      icon_color: cyan
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.update_location_from_fold8
+                        confirmation:
+                          text: "폴드8의 현재 GPS 위치로 캠핑카 위치(날씨·일출/일몰)를 갱신할까요?"
+                - type: weather-forecast
+                  entity: weather.met_no_37_1995_126_8313
+                  show_current: false
+                  show_forecast: true
+                  forecast_type: daily
+                  card_mod:
+                    style: |
+                      ha-card {
+                        background: linear-gradient(145deg, rgba(56,189,248,0.10), rgba(18,25,38,0.96)) !important;
+                        border-color: rgba(56,189,248,0.28) !important;
+                      }
+
+      # ─── 2단: 조명 3종 (1줄 3열 + 켜진 조명만 슬라이더 표시) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                name: 무드등
+                icon: mdi:ceiling-light-outline
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                hold_action:
+                  action: more-info
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.32), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(251,191,36,0.75)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(245,158,11,0.28), inset 0 1px 0 rgba(255,255,255,0.14)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                name: 메인등
+                icon: mdi:ceiling-light
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                hold_action:
+                  action: more-info
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.32), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(251,191,36,0.75)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(245,158,11,0.28), inset 0 1px 0 rgba(255,255,255,0.14)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                name: 어닝등
+                icon: mdi:outdoor-lamp
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                hold_action:
+                  action: more-info
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.32), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(251,191,36,0.75)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(245,158,11,0.28), inset 0 1px 0 rgba(255,255,255,0.14)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+              name: 무드등 밝기
+              icon: mdi:ceiling-light-outline
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+              name: 메인등 밝기
+              icon: mdi:ceiling-light
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+              name: 어닝등 밝기
+              icon: mdi:outdoor-lamp
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+      # ─── 3단: 전력 · 편의 기기 (3x2 그리드) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_2k_inbeoteo
+                name: 2K 인버터
+                icon: mdi:battery-charging-high
+                icon_color: cyan
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(6,182,212,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(6,182,212,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_inbeoteo
+                name: 인버터
+                icon: mdi:flash
+                icon_color: cyan
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(6,182,212,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(6,182,212,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_naengjanggo
+                name: 냉장고
+                icon: mdi:fridge-outline
+                icon_color: blue
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(59,130,246,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(59,130,246,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(59,130,246,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_mulpeompeu
+                name: 물펌프
+                icon: mdi:water-pump
+                icon_color: blue
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(59,130,246,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(59,130,246,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(59,130,246,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_sigeojaeg
+                name: 시거잭
+                icon: mdi:power-socket-de
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(245,158,11,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(245,158,11,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_tv
+                name: TV
+                icon: mdi:television
+                icon_color: purple
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(139,92,246,0.30), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(139,92,246,0.70)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(139,92,246,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.94); }
+
+      # ─── 4단: 냉난방 · 보안 통합 그룹 (에어컨 · D2 히터 · CCTV — 각각 탭하면 아래로 펼침) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              # 에어컨
+              - type: custom:mushroom-template-card
+                primary: "에어컨"
+                secondary: >-
+                  {% if is_state('climate.eeokeon', 'off') or is_state('climate.eeokeon', 'unavailable') %}
+                    꺼짐
+                  {% else %}
+                    {{ state_attr('climate.eeokeon', 'temperature') or '' }}°C · 켜짐
+                  {% endif %}
+                icon: "{{ 'mdi:fan' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'mdi:air-conditioner' }}"
+                icon_color: "{{ 'light-blue' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'disabled' }}"
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_ac_controls
+                card_mod:
+                  style:
+                    mushroom-shape-icon$: |
+                      @keyframes spinFan {
+                        0% { transform: rotate(0deg); }
+                        100% { transform: rotate(360deg); }
+                      }
+                      ha-icon {
+                        animation: {{ 'spinFan 2.4s linear infinite' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'none' }};
+                      }
+                    .: |
+                      ha-card {
+                        background: {{ 'linear-gradient(160deg, rgba(56,189,248,0.26), rgba(15,23,42,0.92))' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'rgba(18,25,38,0.82)' }} !important;
+                        backdrop-filter: blur(12px);
+                        border-color: {{ 'rgba(56,189,248,0.65)' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'rgba(148,163,184,0.16)' }} !important;
+                        box-shadow: {{ '0 8px 24px rgba(56,189,248,0.22)' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'none' }} !important;
+                        transition: transform 0.15s ease !important;
+                      }
+                      ha-card:active { transform: scale(0.95); }
+
+              # D2 히터
+              - type: custom:mushroom-template-card
+                primary: "D2 히터"
+                secondary: >-
+                  {% if is_state('timer.d2_heater_lock', 'active') %}
+                    🔒 보호잠금
+                  {% elif is_state('input_boolean.d2_heater_state', 'on') %}
+                    가동 중
+                  {% else %}
+                    대기 중
+                  {% endif %}
+                icon: "{{ 'mdi:lock-clock' if is_state('timer.d2_heater_lock', 'active') else 'mdi:fire' }}"
+                icon_color: >-
+                  {% if is_state('timer.d2_heater_lock', 'active') %}
+                    red
+                  {% elif is_state('input_boolean.d2_heater_state', 'on') %}
+                    deep-orange
+                  {% else %}
+                    disabled
+                  {% endif %}
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_heater_controls
+                card_mod:
+                  style:
+                    mushroom-shape-icon$: |
+                      @keyframes flameFlicker {
+                        0%, 100% { transform: scale(1) rotate(-3deg); }
+                        50% { transform: scale(1.12) rotate(3deg); }
+                      }
+                      ha-icon {
+                        animation: {{ 'flameFlicker 1.2s ease-in-out infinite' if is_state('input_boolean.d2_heater_state', 'on') and not is_state('timer.d2_heater_lock', 'active') else 'none' }};
+                      }
+                    .: |
+                      ha-card {
+                        background: {% if is_state('timer.d2_heater_lock', 'active') %}linear-gradient(160deg, rgba(239,68,68,0.24), rgba(15,23,42,0.92)){% elif is_state('input_boolean.d2_heater_state', 'on') %}linear-gradient(160deg, rgba(249,115,22,0.30), rgba(15,23,42,0.92)){% else %}rgba(18,25,38,0.82){% endif %} !important;
+                        backdrop-filter: blur(12px);
+                        border-color: {% if is_state('timer.d2_heater_lock', 'active') %}rgba(239,68,68,0.65){% elif is_state('input_boolean.d2_heater_state', 'on') %}rgba(249,115,22,0.72){% else %}rgba(148,163,184,0.16){% endif %} !important;
+                        box-shadow: {{ '0 8px 24px rgba(249,115,22,0.24)' if is_state('input_boolean.d2_heater_state', 'on') else 'none' }} !important;
+                        transition: transform 0.15s ease !important;
+                      }
+                      ha-card:active { transform: scale(0.95); }
+
+              # CCTV (12V 상시전원 직결 — 인버터 무관 상시 가동)
+              - type: custom:mushroom-template-card
+                primary: "CCTV"
+                secondary: >-
+                  {% if is_state('switch.kaempingka', 'off') %}
+                    카메라 꺼짐
+                  {% elif states('camera.kaempingka_live_view') in ('unavailable', 'unknown') %}
+                    연결 대기
+                  {% else %}
+                    실시간 보기
+                  {% endif %}
+                icon: mdi:cctv
+                icon_color: >-
+                  {% if is_state('switch.kaempingka', 'off') or states('camera.kaempingka_live_view') in ('unavailable', 'unknown') %}
+                    disabled
+                  {% else %}
+                    cyan
+                  {% endif %}
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_camera_panel
+                card_mod:
+                  style: |
+                    {% set active = not is_state('switch.kaempingka', 'off') and states('camera.kaempingka_live_view') not in ('unavailable', 'unknown') %}
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.26), rgba(15,23,42,0.92))' if active else 'linear-gradient(165deg, rgba(30,41,59,0.55), rgba(15,23,42,0.88))' }} !important;
+                      backdrop-filter: blur(12px);
+                      border-color: {{ 'rgba(6,182,212,0.62)' if active else 'rgba(148,163,184,0.18)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(6,182,212,0.22), inset 0 1px 0 rgba(255,255,255,0.12)' if active else 'inset 0 1px 0 rgba(255,255,255,0.06)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+          # 에어컨 펼침 패널
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_ac_controls
+                state: "on"
+            card:
+              type: custom:mushroom-climate-card
+              entity: climate.eeokeon
+              name: 캠핑카 에어컨
+              icon: mdi:air-conditioner
+              show_temperature_control: true
+              hvac_modes:
+                - "off"
+                - cool
+                - heat
+                - dry
+                - fan_only
+              collapsible_controls: false
+
+          # D2 히터 펼침 패널 (ON/OFF + 상태 보정)
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_heater_controls
+                state: "on"
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards:
+                - type: custom:mushroom-template-card
+                  primary: "{{ '🔒 보호 잠금 중 (5분)' if is_state('timer.d2_heater_lock', 'active') else ('🔥 히터 끄기' if is_state('input_boolean.d2_heater_state', 'on') else '🔥 히터 켜기') }}"
+                  secondary: "3초 누름 토글 · 확인 팝업"
+                  icon: "{{ 'mdi:lock-clock' if is_state('timer.d2_heater_lock', 'active') else 'mdi:power' }}"
+                  icon_color: "{{ 'red' if is_state('timer.d2_heater_lock', 'active') else 'deep-orange' }}"
+                  tap_action:
+                    action: perform-action
+                    perform_action: script.d2_heater_safe_toggle
+                    confirmation:
+                      text: "에바스페커 D2 히터 전원을 토글(3초 누름)할까요? 실행 후 5분간 보호 잠금이 걸립니다."
+
+                - type: custom:mushroom-template-card
+                  primary: "상태 보정"
+                  secondary: "봇 미작동 · 🔋 {{ states('sensor.kaempingka_hiteo_battery') }}%"
+                  icon: mdi:sync
+                  icon_color: amber
+                  tap_action:
+                    action: perform-action
+                    perform_action: script.d2_heater_sync_only
+                    confirmation:
+                      text: "스위치봇을 누르지 않고 화면의 D2 히터 ON/OFF 상태만 반전할까요?"
+
+          # CCTV 펼침 패널 (라이브 영상 + 3x2 제어)
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_camera_panel
+                state: "on"
+            card:
+              type: vertical-stack
+              cards:
+                - type: picture-entity
+                  entity: camera.kaempingka_live_view
+                  camera_view: live
+                  show_name: false
+                  show_state: false
+                  aspect_ratio: "16:9"
+                  tap_action:
+                    action: more-info
+                  card_mod:
+                    style: |
+                      ha-card {
+                        border-radius: 20px !important;
+                        overflow: hidden !important;
+                        border: 1px solid rgba(148, 163, 184, 0.18) !important;
+                      }
+                - type: grid
+                  columns: 3
+                  square: false
+                  cards:
+                    - type: custom:mushroom-entity-card
+                      entity: switch.kaempingka
+                      name: 전원
+                      icon: mdi:video
+                      icon_color: green
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-entity-card
+                      entity: switch.kaempingka_motion_detection
+                      name: 동작감지
+                      icon: mdi:motion-sensor
+                      icon_color: cyan
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-entity-card
+                      entity: switch.kaempingka_person_detection
+                      name: 사람감지
+                      icon: mdi:account-eye
+                      icon_color: cyan
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-entity-card
+                      entity: switch.kaempingka_led
+                      name: LED
+                      icon: mdi:led-on
+                      icon_color: amber
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-entity-card
+                      entity: switch.kaempingka_tamper_detection
+                      name: 변조감지
+                      icon: mdi:shield-alert
+                      icon_color: orange
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-entity-card
+                      entity: sensor.kaempingka_signal_level
+                      name: 신호강도
+                      icon: mdi:wifi
+                      icon_color: green
+                      layout: vertical
+                      fill_container: true
+                - type: grid
+                  columns: 3
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      entity: input_boolean.cctv_guard_mode
+                      primary: "{{ '방범 ON' if is_state('input_boolean.cctv_guard_mode', 'on') else '방범 OFF' }}"
+                      secondary: "{{ '감지 대기' if is_state('input_boolean.cctv_guard_mode', 'on') else '꺼짐' }}"
+                      icon: "{{ 'mdi:shield-lock' if is_state('input_boolean.cctv_guard_mode', 'on') else 'mdi:shield-off-outline' }}"
+                      icon_color: "{{ 'red' if is_state('input_boolean.cctv_guard_mode', 'on') else 'grey' }}"
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: toggle
+                    - type: custom:mushroom-template-card
+                      primary: "스냅샷"
+                      secondary: "촬영·푸시"
+                      icon: mdi:camera
+                      icon_color: cyan
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.cctv_send_snapshot
+                    - type: custom:mushroom-template-card
+                      primary: "히스토리"
+                      secondary: "최근 30장"
+                      icon: mdi:image-multiple
+                      icon_color: amber
+                      layout: vertical
+                      fill_container: true
+                      tap_action:
+                        action: navigate
+                        navigation_path: /media-browser/browser
+
+      # ─── 5단 (최하단): 서버 · 시스템 (관리자용) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: 서버 · 시스템
+            heading_style: subtitle
+            icon: mdi:server
+            grid_options:
+              columns: full
+          - type: custom:mushroom-chips-card
+            alignment: justify
+            grid_options:
+              columns: full
+            chips:
+              - type: entity
+                entity: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo
+                icon: mdi:thermometer
+                icon_color: green
+              - type: entity
+                entity: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_jeonweon_sangtae
+                icon: mdi:lightning-bolt
+                icon_color: amber
+              - type: template
+                icon: mdi:refresh
+                icon_color: green
+                content: 동기화
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # 2번 탭: 비주얼 스튜디오 대시보드 (히어로 캠핑카 + 글래스모피즘 + 애니메이션)
+  # ═══════════════════════════════════════════════════════════════════════
+  - title: 비주얼
+    path: visual
+    icon: mdi:auto-fix
+    type: sections
+    max_columns: 2
+    dense_section_placement: true
+    sections:
+      # ─── 1단: 긴급 경고 배너 (점멸 애니메이션) + 인터랙티브 캠핑카 히어로 ───
+      - type: grid
+        column_span: 2
+        cards:
+          # 일산화탄소(CO) 긴급 배너
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: binary_sensor.0xa4c1381bf345ffff_carbon_monoxide
+                    state: "on"
+                  - condition: numeric_state
+                    entity: sensor.0xa4c1381bf345ffff_co
+                    above: 30
+            card:
+              type: custom:mushroom-template-card
+              entity: sensor.0xa4c1381bf345ffff_co
+              primary: "🚨 일산화탄소(CO) 감지 위험!"
+              secondary: "현재 {{ states('sensor.0xa4c1381bf345ffff_co') }} ppm · 즉시 환기하고 히터·가스 기기를 확인하세요"
+              icon: mdi:alert-octagon
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: more-info
+              card_mod:
+                style: |
+                  @keyframes dangerPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.55); border-color: rgba(239,68,68,0.95); }
+                    50% { box-shadow: 0 0 22px 4px rgba(239,68,68,0.45); border-color: rgba(252,165,165,1); }
+                  }
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.42), rgba(15,23,42,0.92)) !important;
+                    backdrop-filter: blur(12px);
+                    border: 1.5px solid rgba(239,68,68,0.95) !important;
+                    animation: dangerPulse 1.6s ease-in-out infinite;
+                  }
+
+          # 아웃트리거 펼침 경고 배너
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: binary_sensor.0xa4c1380b70e17d22_contact
+                state: "on"
+            card:
+              type: custom:mushroom-template-card
+              entity: binary_sensor.0xa4c1380b70e17d22_contact
+              primary: "⚠️ 아웃트리거 펼쳐짐"
+              secondary: "출발 전 아웃트리거가 완전히 접혔는지 반드시 확인하세요"
+              icon: mdi:car-lifted-pickup
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: more-info
+              card_mod:
+                style: |
+                  @keyframes outriggerPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.45); }
+                    50% { box-shadow: 0 0 18px 3px rgba(239,68,68,0.38); }
+                  }
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.30), rgba(15,23,42,0.92)) !important;
+                    backdrop-filter: blur(12px);
+                    border: 1px solid rgba(239,68,68,0.80) !important;
+                    animation: outriggerPulse 2s ease-in-out infinite;
+                  }
+
+          # 컨트롤러 통신 이상 배너
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae
+                state_not: "정상 연결"
+            card:
+              type: custom:mushroom-template-card
+              primary: "⚠️ 캠핑크 컨트롤러 통신 끊김"
+              secondary: "{{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae') }} · 탭하면 재연결/동기화"
+              icon: mdi:wifi-alert
+              icon_color: red
+              multiline_secondary: true
+              tap_action:
+                action: perform-action
+                perform_action: button.press
+                target:
+                  entity_id: button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa
+              card_mod:
+                style: |
+                  ha-card {
+                    background: linear-gradient(135deg, rgba(239,68,68,0.28), rgba(15,23,42,0.92)) !important;
+                    border: 1px solid rgba(239,68,68,0.75) !important;
+                  }
+
+          # 인터랙티브 캠핑카 비주얼 히어로 카드 (창문·어닝 직접 터치 제어 + 실시간 불빛 글로우)
+          - type: picture-elements
+            image: /local/campink-van-chingiz.jpg
+            grid_options:
+              columns: full
+            card_mod:
+              style: |
+                ha-card {
+                  border-radius: 24px !important;
+                  overflow: hidden !important;
+                  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+                  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255,255,255,0.08) !important;
+                }
+            elements:
+              # ── [불빛 효과 1] 어닝등 ON 시 어닝 아래로 쏟아지는 캠핑 조명 빛줄기 ──
+              - type: conditional
+                conditions:
+                  - entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                    state: "on"
+                elements:
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                    prefix: ""
+                    style:
+                      top: 29%
+                      left: 69%
+                      width: 42%
+                      height: 28%
+                      color: transparent
+                      background: radial-gradient(ellipse at 50% 0%, rgba(254, 240, 138, 0.58) 0%, rgba(245, 158, 11, 0.28) 46%, transparent 78%)
+                      pointer-events: none
+
+              # ── [불빛 효과 2] 무드등 ON 시 벙커 창문 전체 환하게 점등 (클릭 시 무드등 토글!) ──
+              - type: conditional
+                conditions:
+                  - entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                    state: "on"
+                elements:
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                    tap_action:
+                      action: toggle
+                    style:
+                      top: 29.5%
+                      left: 50.8%
+                      width: 15.5%
+                      height: 13.5%
+                      color: transparent
+                      background: radial-gradient(ellipse, rgba(253, 224, 71, 0.52) 0%, rgba(245, 158, 11, 0.28) 70%, rgba(245, 158, 11, 0.12) 100%)
+                      border: 1.5px solid rgba(253, 224, 71, 0.85)
+                      border-radius: 10px
+                      box-shadow: 0 0 28px 8px rgba(245, 158, 11, 0.55)
+                      cursor: pointer
+
+              # 무드등 OFF 시에도 벙커 창문 직접 터치로 켤 수 있는 투명 핫스팟
+              - type: conditional
+                conditions:
+                  - entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                    state: "off"
+                elements:
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                    tap_action:
+                      action: toggle
+                    style:
+                      top: 29.5%
+                      left: 50.8%
+                      width: 15.5%
+                      height: 13.5%
+                      color: transparent
+                      background: rgba(255, 255, 255, 0.01)
+                      border: 1px dashed rgba(251, 191, 36, 0.25)
+                      border-radius: 10px
+                      cursor: pointer
+
+              # ── [불빛 효과 3] 메인등 ON 시 거실 + 후면 창문 환하게 점등 (클릭 시 메인등 토글!) ──
+              - type: conditional
+                conditions:
+                  - entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                    state: "on"
+                elements:
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                    tap_action:
+                      action: toggle
+                    style:
+                      top: 32.8%
+                      left: 68.5%
+                      width: 8.8%
+                      height: 11.5%
+                      color: transparent
+                      background: radial-gradient(ellipse, rgba(254, 249, 195, 0.65) 0%, rgba(251, 191, 36, 0.36) 72%, rgba(245, 158, 11, 0.16) 100%)
+                      border: 1.5px solid rgba(254, 240, 138, 0.92)
+                      border-radius: 9px
+                      box-shadow: 0 0 30px 10px rgba(251, 191, 36, 0.62)
+                      cursor: pointer
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                    tap_action:
+                      action: toggle
+                    style:
+                      top: 36.2%
+                      left: 82.1%
+                      width: 8.0%
+                      height: 11.0%
+                      color: transparent
+                      background: radial-gradient(ellipse, rgba(254, 249, 195, 0.58) 0%, rgba(251, 191, 36, 0.30) 72%, transparent 100%)
+                      border: 1.5px solid rgba(254, 240, 138, 0.85)
+                      border-radius: 9px
+                      box-shadow: 0 0 26px 8px rgba(251, 191, 36, 0.50)
+                      cursor: pointer
+
+              # 메인등 OFF 시에도 거실 창문 직접 터치로 켤 수 있는 투명 핫스팟
+              - type: conditional
+                conditions:
+                  - entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                    state: "off"
+                elements:
+                  - type: state-label
+                    entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                    tap_action:
+                      action: toggle
+                    style:
+                      top: 32.8%
+                      left: 68.5%
+                      width: 8.8%
+                      height: 11.5%
+                      color: transparent
+                      background: rgba(255, 255, 255, 0.01)
+                      border: 1px dashed rgba(251, 191, 36, 0.25)
+                      border-radius: 9px
+                      cursor: pointer
+
+              # 좌측 상단: 현재 위치명 (탭 → 아래에 날씨·일출일몰·5일 예보 펼침)
+              - type: state-label
+                entity: input_text.campink_location_name
+                prefix: "📍 "
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_weather_forecast
+                style:
+                  top: 8%
+                  left: 4%
+                  transform: translate(0, -50%)
+                  background: rgba(11, 18, 32, 0.78)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(148, 163, 184, 0.28)
+                  border-radius: 999px
+                  padding: 3px 10px
+                  font-size: 11px
+                  font-weight: 700
+                  color: "#F8FAFC"
+                  cursor: pointer
+
+              # 우측 상단: 배터리 통합 잔량 (탭 → 아래에 BMS 2팩 상세 펼침)
+              - type: state-label
+                entity: sensor.dabat_total_battery
+                prefix: "🔋 "
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_battery_detail
+                style:
+                  top: 8%
+                  right: 4%
+                  left: auto
+                  transform: translate(0, -50%)
+                  background: rgba(16, 185, 129, 0.24)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(16, 185, 129, 0.55)
+                  border-radius: 999px
+                  padding: 3px 10px
+                  font-size: 11px
+                  font-weight: 800
+                  color: "#A7F3D0"
+                  cursor: pointer
+
+              # 지붕 에어컨 아이콘 (탭 → 아래에 에어컨 제어 패널 펼침)
+              - type: state-icon
+                entity: climate.eeokeon
+                icon: mdi:air-conditioner
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_ac_controls
+                style:
+                  top: 12%
+                  left: 37%
+                  background: rgba(11, 18, 32, 0.78)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(56, 189, 248, 0.52)
+                  border-radius: 50%
+                  "--mdc-icon-size": 18px
+                  cursor: pointer
+
+              # 어닝등 원터치 토글 버튼 (우측 상단 어닝 레일 위)
+              - type: state-icon
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                icon: mdi:outdoor-lamp
+                tap_action:
+                  action: toggle
+                style:
+                  top: 14%
+                  left: 69%
+                  background: rgba(11, 18, 32, 0.78)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(245, 158, 11, 0.55)
+                  border-radius: 50%
+                  "--mdc-icon-size": 18px
+                  cursor: pointer
+
+              # 벙커 온습도 뱃지 (벙커 창문 위쪽 — 창문 클릭 안 가리게 배치)
+              - type: state-label
+                entity: sensor.0xa4c13846133920c5_temperature
+                prefix: "🛏️ 벙커 "
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_indoor_detail
+                style:
+                  top: 18.5%
+                  left: 50.8%
+                  background: rgba(11, 18, 32, 0.80)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(6, 182, 212, 0.50)
+                  border-radius: 999px
+                  padding: 2px 9px
+                  font-size: 10.5px
+                  font-weight: 700
+                  color: "#E0F2FE"
+                  cursor: pointer
+
+              # 거실 온습도 뱃지 (거실 창문 아래쪽 — 창문 클릭 안 가리게 배치)
+              - type: state-label
+                entity: sensor.0xa4c138f838529f5d_temperature
+                prefix: "🏠 거실 "
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_indoor_detail
+                style:
+                  top: 46.5%
+                  left: 68.5%
+                  background: rgba(11, 18, 32, 0.80)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(16, 185, 129, 0.50)
+                  border-radius: 999px
+                  padding: 2px 9px
+                  font-size: 10.5px
+                  font-weight: 700
+                  color: "#ECFDF5"
+                  cursor: pointer
+
+              # 우측 하단(차량 뒤쪽 하부) 아웃트리거 상태 (접힘=초록 / 펼침=빨강)
+              - type: conditional
+                conditions:
+                  - entity: binary_sensor.0xa4c1380b70e17d22_contact
+                    state: "off"
+                elements:
+                  - type: state-label
+                    entity: binary_sensor.0xa4c1380b70e17d22_contact
+                    prefix: "✅ 아웃트리거 "
+                    tap_action:
+                      action: more-info
+                    style:
+                      top: 91%
+                      right: 4%
+                      left: auto
+                      transform: translate(0, -50%)
+                      background: rgba(16, 185, 129, 0.22)
+                      backdrop-filter: blur(8px)
+                      border: 1px solid rgba(16, 185, 129, 0.50)
+                      border-radius: 999px
+                      padding: 2px 9px
+                      font-size: 10.5px
+                      font-weight: 700
+                      color: "#A7F3D0"
+
+              - type: conditional
+                conditions:
+                  - entity: binary_sensor.0xa4c1380b70e17d22_contact
+                    state: "on"
+                elements:
+                  - type: state-label
+                    entity: binary_sensor.0xa4c1380b70e17d22_contact
+                    prefix: "🚨 아웃트리거 "
+                    tap_action:
+                      action: more-info
+                    style:
+                      top: 91%
+                      right: 4%
+                      left: auto
+                      transform: translate(0, -50%)
+                      background: rgba(239, 68, 68, 0.90)
+                      border: 1px solid rgba(254, 202, 202, 0.95)
+                      border-radius: 999px
+                      padding: 2px 9px
+                      font-size: 10.5px
+                      font-weight: 800
+                      color: "#FFFFFF"
+
+              # 좌측 하단 CO 센서 상태
+              - type: state-label
+                entity: sensor.0xa4c1381bf345ffff_co
+                prefix: "🛡️ CO "
+                tap_action:
+                  action: more-info
+                style:
+                  top: 91%
+                  left: 4%
+                  transform: translate(0, -50%)
+                  background: rgba(11, 18, 32, 0.78)
+                  backdrop-filter: blur(8px)
+                  border: 1px solid rgba(148, 163, 184, 0.28)
+                  border-radius: 999px
+                  padding: 2px 9px
+                  font-size: 10.5px
+                  font-weight: 700
+                  color: "#CBD5E1"
+
+          # ── 히어로 바로 아래 퀵 액션 칩 바 (조명 일괄 끄기 · 배터리 상세 · 날씨 · 동기화) ──
+          - type: custom:mushroom-chips-card
+            alignment: justify
+            grid_options:
+              columns: full
+            chips:
+              - type: template
+                icon: mdi:lightbulb-off-outline
+                icon_color: amber
+                content: "조명 전체 끄기"
+                tap_action:
+                  action: perform-action
+                  perform_action: light.turn_off
+                  target:
+                    entity_id:
+                      - light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                      - light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                      - light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+              - type: template
+                icon: mdi:battery-heart-variant
+                icon_color: green
+                content: "배터리 상세"
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_battery_detail
+              - type: template
+                icon: mdi:weather-partly-cloudy
+                icon_color: light-blue
+                content: "날씨·위치"
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_weather_forecast
+              - type: template
+                icon: mdi:refresh
+                icon_color: cyan
+                content: "동기화"
+                tap_action:
+                  action: perform-action
+                  perform_action: button.press
+                  target:
+                    entity_id: button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa
+
+          # ── [펼침 패널 1] 거실/벙커 온습도 상세 ──
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_indoor_detail
+                state: "on"
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards:
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c138f838529f5d_temperature
+                  primary: >-
+                    {% set t = states('sensor.0xa4c138f838529f5d_temperature') | float(-999) %}
+                    거실 온도 · {{ (t | round(1)) ~ '°C' if t != -999 else '대기' }}
+                  secondary: "배터리 {{ states('sensor.0xa4c138f838529f5d_battery') | round(0) | int }}% · 탭하여 그래프"
+                  icon: mdi:home-thermometer-outline
+                  icon_color: green
+                  tap_action:
+                    action: more-info
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c138f838529f5d_humidity
+                  primary: >-
+                    {% set h = states('sensor.0xa4c138f838529f5d_humidity') | float(-1) %}
+                    거실 습도 · {{ (h | round(1)) ~ '%' if h >= 0 else '대기' }}
+                  secondary: >-
+                    {% set h = states('sensor.0xa4c138f838529f5d_humidity') | float(-1) %}
+                    {% if h < 0 %}연결 대기{% elif h < 35 %}건조{% elif h > 65 %}습함{% else %}쾌적{% endif %}
+                  icon: mdi:water-percent
+                  icon_color: cyan
+                  tap_action:
+                    action: more-info
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c13846133920c5_temperature
+                  primary: >-
+                    {% set t = states('sensor.0xa4c13846133920c5_temperature') | float(-999) %}
+                    벙커 온도 · {{ (t | round(1)) ~ '°C' if t != -999 else '대기' }}
+                  secondary: "배터리 {{ states('sensor.0xa4c13846133920c5_battery') | round(0) | int }}% · 탭하여 그래프"
+                  icon: mdi:bed-outline
+                  icon_color: cyan
+                  tap_action:
+                    action: more-info
+                - type: custom:mushroom-template-card
+                  entity: sensor.0xa4c13846133920c5_humidity
+                  primary: >-
+                    {% set h = states('sensor.0xa4c13846133920c5_humidity') | float(-1) %}
+                    벙커 습도 · {{ (h | round(1)) ~ '%' if h >= 0 else '대기' }}
+                  secondary: >-
+                    {% set h = states('sensor.0xa4c13846133920c5_humidity') | float(-1) %}
+                    {% if h < 0 %}연결 대기{% elif h < 35 %}건조{% elif h > 65 %}습함{% else %}쾌적{% endif %}
+                  icon: mdi:water-percent
+                  icon_color: cyan
+                  tap_action:
+                    action: more-info
+
+          # ── [펼침 패널 2] daBat600 2팩 상세 + 순차 새로고침 ──
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_battery_detail
+                state: "on"
+            card:
+              type: vertical-stack
+              cards:
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: >-
+                        {% set b = states('sensor.dl_02020224032507019_battery') | float(-1) %}
+                        팩 #1 (7019) · {{ (b | round(1)) ~ '%' if b >= 0 else '연결 대기' }}
+                      secondary: >-
+                        {% set b = states('sensor.dl_02020224032507019_battery') | float(-1) %}
+                        {% if b >= 0 %}
+                          {{ states('sensor.dl_02020224032507019_voltage') | float(0) | round(2) }}V · {{ states('sensor.dl_02020224032507019_current') | float(0) | round(1) }}A ({{ states('sensor.dl_02020224032507019_power') | float(0) | round(0) | int }}W)
+                          온도 {{ states('sensor.dl_02020224032507019_temperature') | float(0) | round(1) }}°C · 셀편차 {{ (states('sensor.dl_02020224032507019_delta_cell_voltage') | float(0) * 1000) | round(0) | int }}mV
+                        {% else %}
+                          블루투스 재연결 대기 중
+                        {% endif %}
+                      icon: mdi:battery-high
+                      icon_color: "{{ 'green' if states('sensor.dl_02020224032507019_battery') | float(-1) >= 0 else 'grey' }}"
+                      multiline_secondary: true
+                      tap_action:
+                        action: more-info
+                      entity: sensor.dl_02020224032507019_battery
+                    - type: custom:mushroom-template-card
+                      primary: >-
+                        {% set b = states('sensor.dl_02020224032507022_battery') | float(-1) %}
+                        팩 #2 (7022) · {{ (b | round(1)) ~ '%' if b >= 0 else '연결 대기' }}
+                      secondary: >-
+                        {% set b = states('sensor.dl_02020224032507022_battery') | float(-1) %}
+                        {% if b >= 0 %}
+                          {{ states('sensor.dl_02020224032507022_voltage') | float(0) | round(2) }}V · {{ states('sensor.dl_02020224032507022_current') | float(0) | round(1) }}A ({{ states('sensor.dl_02020224032507022_power') | float(0) | round(0) | int }}W)
+                          온도 {{ states('sensor.dl_02020224032507022_temperature') | float(0) | round(1) }}°C · 셀편차 {{ (states('sensor.dl_02020224032507022_delta_cell_voltage') | float(0) * 1000) | round(0) | int }}mV
+                        {% else %}
+                          블루투스 재연결 대기 중
+                        {% endif %}
+                      icon: mdi:battery-high
+                      icon_color: "{{ 'green' if states('sensor.dl_02020224032507022_battery') | float(-1) >= 0 else 'grey' }}"
+                      multiline_secondary: true
+                      tap_action:
+                        action: more-info
+                      entity: sensor.dl_02020224032507022_battery
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: "BMS 2팩 순차 새로고침"
+                      secondary: "5초 간격 재조회"
+                      icon: mdi:battery-sync
+                      icon_color: cyan
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.refresh_bms_packs
+                    - type: custom:mushroom-template-card
+                      primary: "배터리 상세 접기 ▲"
+                      secondary: "닫기"
+                      icon: mdi:chevron-up
+                      icon_color: grey
+                      tap_action:
+                        action: perform-action
+                        perform_action: input_boolean.turn_off
+                        target:
+                          entity_id: input_boolean.show_battery_detail
+
+          # ── [펼침 패널 3] 지역 · 일출/일몰 · 폴드8 위치변경 + 5일 예보 ──
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_weather_forecast
+                state: "on"
+            card:
+              type: vertical-stack
+              cards:
+                - type: grid
+                  columns: 2
+                  square: false
+                  cards:
+                    - type: custom:mushroom-template-card
+                      primary: "📍 {{ states('input_text.campink_location_name') or '경기도 화성시' }}"
+                      secondary: >-
+                        {% set r = as_timestamp(states('sensor.sun_next_rising'), 0) %}
+                        {% set s = as_timestamp(states('sensor.sun_next_setting'), 0) %}
+                        🌅 일출 {{ r | timestamp_custom('%H:%M', true) if r > 0 else '-' }} · 🌇 일몰 {{ s | timestamp_custom('%H:%M', true) if s > 0 else '-' }}
+                      icon: mdi:map-marker
+                      icon_color: light-blue
+                      multiline_secondary: true
+                    - type: custom:mushroom-template-card
+                      primary: "폴드8 위치로 변경"
+                      secondary: "현재 GPS로 날씨·일출/일몰 갱신"
+                      icon: mdi:crosshairs-gps
+                      icon_color: cyan
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.update_location_from_fold8
+                        confirmation:
+                          text: "폴드8의 현재 GPS 위치로 캠핑카 위치(날씨·일출/일몰)를 갱신할까요?"
+                - type: weather-forecast
+                  entity: weather.met_no_37_1995_126_8313
+                  show_current: false
+                  show_forecast: true
+                  forecast_type: daily
+                  card_mod:
+                    style: |
+                      ha-card {
+                        background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(15,23,42,0.92)) !important;
+                        border-color: rgba(56,189,248,0.32) !important;
+                      }
+
+      # ─── 2단: 에너지 게이지 & 실시간 전력/환경 글래스 패널 ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              # 왼쪽: 1,200Ah 인산철 배터리 반원 게이지
+              - type: gauge
+                entity: sensor.dabat_total_battery
+                name: "daBat 1,200Ah"
+                min: 0
+                max: 100
+                needle: true
+                segments:
+                  - from: 0
+                    color: "#EF4444"
+                  - from: 25
+                    color: "#F59E0B"
+                  - from: 50
+                    color: "#10B981"
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: linear-gradient(160deg, rgba(16,185,129,0.10), rgba(15,23,42,0.88)) !important;
+                      backdrop-filter: blur(14px);
+                      border: 1px solid rgba(148, 163, 184, 0.18) !important;
+                      border-radius: 22px !important;
+                      box-shadow: 0 10px 28px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06) !important;
+                    }
+
+              # 오른쪽: 실시간 전력(W/A) + 야외 날씨 스택
+              - type: vertical-stack
+                cards:
+                  - type: custom:mushroom-template-card
+                    entity: sensor.dabat_total_power
+                    primary: "{{ states('sensor.dabat_total_power') | float(0) | round(0) | int }} W"
+                    secondary: >-
+                      {% set v1 = states('sensor.dl_02020224032507019_voltage') | float(-1) %}
+                      {% set v2 = states('sensor.dl_02020224032507022_voltage') | float(-1) %}
+                      {% set v = ((v1 + v2) / 2) if (v1 >= 0 and v2 >= 0) else (v1 if v1 >= 0 else v2) %}
+                      {{ (v | round(1)) ~ 'V · ' if v >= 0 else '' }}{{ states('sensor.dabat_total_current') | float(0) | round(1) }}A ·
+                      {% if is_state('binary_sensor.dl_02020224032507019_charging', 'on') or is_state('binary_sensor.dl_02020224032507022_charging', 'on') %}
+                        충전 ⚡
+                      {% else %}
+                        방전/대기
+                      {% endif %}
+                    icon: >-
+                      {% if is_state('binary_sensor.dl_02020224032507019_charging', 'on') or is_state('binary_sensor.dl_02020224032507022_charging', 'on') %}
+                        mdi:battery-charging-high
+                      {% else %}
+                        mdi:lightning-bolt
+                      {% endif %}
+                    icon_color: >-
+                      {% if is_state('binary_sensor.dl_02020224032507019_charging', 'on') or is_state('binary_sensor.dl_02020224032507022_charging', 'on') %}
+                        green
+                      {% else %}
+                        amber
+                      {% endif %}
+                    tap_action:
+                      action: perform-action
+                      perform_action: input_boolean.toggle
+                      target:
+                        entity_id: input_boolean.show_battery_detail
+                    card_mod:
+                      style: |
+                        ha-card {
+                          background: linear-gradient(145deg, rgba(245,158,11,0.12), rgba(15,23,42,0.88)) !important;
+                          backdrop-filter: blur(14px);
+                          border: 1px solid rgba(148, 163, 184, 0.18) !important;
+                          border-radius: 20px !important;
+                          box-shadow: inset 0 1px 0 rgba(255,255,255,0.06) !important;
+                        }
+
+                  - type: custom:mushroom-template-card
+                    primary: >-
+                      {% set w = 'weather.met_no_37_1995_126_8313' %}
+                      {% set cond = {
+                        'sunny': '맑음', 'clear-night': '맑은 밤', 'partlycloudy': '구름조금',
+                        'cloudy': '흐림', 'rainy': '비', 'pouring': '호우',
+                        'snowy': '눈', 'snowy-rainy': '진눈깨비', 'fog': '안개',
+                        'windy': '강풍', 'lightning': '번개', 'lightning-rainy': '뇌우'
+                      } %}
+                      {{ cond.get(states(w), states(w)) }} {{ state_attr(w, 'temperature') }}°C
+                    secondary: >-
+                      거실 💧{{ states('sensor.0xa4c138f838529f5d_humidity') | float(0) | round(0) | int }}% ·
+                      벙커 💧{{ states('sensor.0xa4c13846133920c5_humidity') | float(0) | round(0) | int }}%
+                    icon: mdi:weather-partly-cloudy
+                    icon_color: light-blue
+                    tap_action:
+                      action: perform-action
+                      perform_action: input_boolean.toggle
+                      target:
+                        entity_id: input_boolean.show_weather_forecast
+                    card_mod:
+                      style: |
+                        ha-card {
+                          background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(15,23,42,0.88)) !important;
+                          backdrop-filter: blur(14px);
+                          border: 1px solid rgba(148, 163, 184, 0.18) !important;
+                          border-radius: 20px !important;
+                          box-shadow: inset 0 1px 0 rgba(255,255,255,0.06) !important;
+                        }
+
+      # ─── 3단: 글래스모피즘 조명 (마이크로 애니메이션 + 햅틱 피드백) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: 조명 · 무드
+            heading_style: subtitle
+            icon: mdi:lightbulb-group
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                name: 무드등
+                icon: mdi:lamp
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.30), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(251,191,36,0.72)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      box-shadow: {{ '0 8px 26px rgba(245,158,11,0.25), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                name: 메인등
+                icon: mdi:ceiling-light
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(251,191,36,0.32), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(251,191,36,0.75)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      box-shadow: {{ '0 8px 26px rgba(251,191,36,0.28), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                name: 어닝등
+                icon: mdi:outdoor-lamp
+                icon_color: orange
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(249,115,22,0.30), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(249,115,22,0.72)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      box-shadow: {{ '0 8px 26px rgba(249,115,22,0.25), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state(config.entity, 'on') else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                      transition: transform 0.15s ease, box-shadow 0.25s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+          # 켜진 조명만 밝기 슬라이더 자동 표시
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung
+              name: 무드등 밝기
+              icon: mdi:lamp
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung
+              name: 메인등 밝기
+              icon: mdi:ceiling-light
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+                state: "on"
+            card:
+              type: custom:mushroom-light-card
+              entity: light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung
+              name: 어닝등 밝기
+              icon: mdi:outdoor-lamp
+              layout: horizontal
+              show_brightness_control: true
+              use_light_color: false
+              collapsible_controls: false
+
+      # ─── 4단: 냉난방 · 보안 (아이콘 회전 / 불꽃 일렁임 애니메이션) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: 냉난방 · 보안
+            heading_style: subtitle
+            icon: mdi:thermostat
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              # 에어컨 (ON일 때 아이콘 회전 + 쿨 블루 글로우)
+              - type: custom:mushroom-template-card
+                primary: "에어컨"
+                secondary: >-
+                  {% if is_state('climate.eeokeon', 'off') or is_state('climate.eeokeon', 'unavailable') %}
+                    꺼짐
+                  {% else %}
+                    {{ state_attr('climate.eeokeon', 'temperature') or '' }}°C · 가동
+                  {% endif %}
+                icon: "{{ 'mdi:fan' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'mdi:air-conditioner' }}"
+                icon_color: "{{ 'light-blue' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'disabled' }}"
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_ac_controls
+                card_mod:
+                  style:
+                    mushroom-shape-icon$: |
+                      @keyframes spinFan {
+                        0% { transform: rotate(0deg); }
+                        100% { transform: rotate(360deg); }
+                      }
+                      ha-icon {
+                        animation: {{ 'spinFan 2.4s linear infinite' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'none' }};
+                      }
+                    .: |
+                      ha-card {
+                        background: {{ 'linear-gradient(155deg, rgba(56,189,248,0.28), rgba(15,23,42,0.92))' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'rgba(18,25,38,0.78)' }} !important;
+                        backdrop-filter: blur(14px);
+                        border-color: {{ 'rgba(56,189,248,0.68)' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'rgba(148,163,184,0.16)' }} !important;
+                        box-shadow: {{ '0 8px 26px rgba(56,189,248,0.24), inset 0 1px 0 rgba(255,255,255,0.12)' if states('climate.eeokeon') not in ('off', 'unavailable', 'unknown') else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                        transition: transform 0.15s ease !important;
+                      }
+                      ha-card:active { transform: scale(0.95); }
+
+              # D2 히터 (가동 중일 때 불꽃 일렁임 + 오렌지 호흡 글로우)
+              - type: custom:mushroom-template-card
+                primary: "D2 히터"
+                secondary: >-
+                  {% if is_state('timer.d2_heater_lock', 'active') %}
+                    🔒 보호잠금
+                  {% elif is_state('input_boolean.d2_heater_state', 'on') %}
+                    가동 중
+                  {% else %}
+                    대기 중
+                  {% endif %}
+                icon: "{{ 'mdi:lock-clock' if is_state('timer.d2_heater_lock', 'active') else 'mdi:fire' }}"
+                icon_color: >-
+                  {% if is_state('timer.d2_heater_lock', 'active') %}red
+                  {% elif is_state('input_boolean.d2_heater_state', 'on') %}deep-orange
+                  {% else %}disabled{% endif %}
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_heater_controls
+                card_mod:
+                  style:
+                    mushroom-shape-icon$: |
+                      @keyframes flameFlicker {
+                        0%, 100% { transform: scale(1) rotate(-3deg); }
+                        50% { transform: scale(1.12) rotate(3deg); }
+                      }
+                      ha-icon {
+                        animation: {{ 'flameFlicker 1.2s ease-in-out infinite' if is_state('input_boolean.d2_heater_state', 'on') and not is_state('timer.d2_heater_lock', 'active') else 'none' }};
+                      }
+                    .: |
+                      ha-card {
+                        background: {% if is_state('timer.d2_heater_lock', 'active') %}linear-gradient(155deg, rgba(239,68,68,0.24), rgba(15,23,42,0.92)){% elif is_state('input_boolean.d2_heater_state', 'on') %}linear-gradient(155deg, rgba(249,115,22,0.32), rgba(15,23,42,0.92)){% else %}rgba(18,25,38,0.78){% endif %} !important;
+                        backdrop-filter: blur(14px);
+                        border-color: {% if is_state('timer.d2_heater_lock', 'active') %}rgba(239,68,68,0.65){% elif is_state('input_boolean.d2_heater_state', 'on') %}rgba(249,115,22,0.75){% else %}rgba(148,163,184,0.16){% endif %} !important;
+                        box-shadow: {{ '0 8px 26px rgba(249,115,22,0.26), inset 0 1px 0 rgba(255,255,255,0.12)' if is_state('input_boolean.d2_heater_state', 'on') else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                        transition: transform 0.15s ease !important;
+                      }
+                      ha-card:active { transform: scale(0.95); }
+
+              # CCTV (12V 상시전원 직결 — 인버터 무관 상시 가동)
+              - type: custom:mushroom-template-card
+                primary: "CCTV"
+                secondary: >-
+                  {% if is_state('switch.kaempingka', 'off') %}
+                    카메라 꺼짐
+                  {% elif states('camera.kaempingka_live_view') in ('unavailable', 'unknown') %}
+                    연결 대기
+                  {% else %}
+                    실시간 보기
+                  {% endif %}
+                icon: mdi:cctv
+                icon_color: >-
+                  {% if is_state('switch.kaempingka', 'off') or states('camera.kaempingka_live_view') in ('unavailable', 'unknown') %}
+                    disabled
+                  {% else %}
+                    cyan
+                  {% endif %}
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: perform-action
+                  perform_action: input_boolean.toggle
+                  target:
+                    entity_id: input_boolean.show_camera_panel
+                card_mod:
+                  style: |
+                    {% set active = not is_state('switch.kaempingka', 'off') and states('camera.kaempingka_live_view') not in ('unavailable', 'unknown') %}
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.26), rgba(15,23,42,0.92))' if active else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(6,182,212,0.62)' if active else 'rgba(148,163,184,0.16)' }} !important;
+                      box-shadow: {{ '0 8px 24px rgba(6,182,212,0.22), inset 0 1px 0 rgba(255,255,255,0.12)' if active else 'inset 0 1px 0 rgba(255,255,255,0.05)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+          # 에어컨 펼침 패널
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_ac_controls
+                state: "on"
+            card:
+              type: custom:mushroom-climate-card
+              entity: climate.eeokeon
+              name: 캠핑카 에어컨
+              icon: mdi:air-conditioner
+              show_temperature_control: true
+              hvac_modes: ["off", "cool", "heat", "dry", "fan_only"]
+              collapsible_controls: false
+
+          # D2 히터 펼침 패널
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_heater_controls
+                state: "on"
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards:
+                - type: custom:mushroom-template-card
+                  primary: "{{ '🔒 보호 잠금 중 (5분)' if is_state('timer.d2_heater_lock', 'active') else ('🔥 히터 끄기' if is_state('input_boolean.d2_heater_state', 'on') else '🔥 히터 켜기') }}"
+                  secondary: "3초 누름 토글 · 확인 팝업"
+                  icon: "{{ 'mdi:lock-clock' if is_state('timer.d2_heater_lock', 'active') else 'mdi:power' }}"
+                  icon_color: "{{ 'red' if is_state('timer.d2_heater_lock', 'active') else 'deep-orange' }}"
+                  tap_action:
+                    action: perform-action
+                    perform_action: script.d2_heater_safe_toggle
+                    confirmation:
+                      text: "에바스페커 D2 히터 전원을 토글(3초 누름)할까요? 실행 후 5분간 보호 잠금이 걸립니다."
+
+                - type: custom:mushroom-template-card
+                  primary: "상태 보정"
+                  secondary: "봇 미작동 · 🔋 {{ states('sensor.kaempingka_hiteo_battery') }}%"
+                  icon: mdi:sync
+                  icon_color: amber
+                  tap_action:
+                    action: perform-action
+                    perform_action: script.d2_heater_sync_only
+                    confirmation:
+                      text: "스위치봇을 누르지 않고 화면의 D2 히터 ON/OFF 상태만 반전할까요?"
+
+          # CCTV 펼침 패널
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: input_boolean.show_camera_panel
+                state: "on"
+            card:
+              type: picture-entity
+              entity: camera.kaempingka_live_view
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              tap_action:
+                action: more-info
+              card_mod:
+                style: |
+                  ha-card {
+                    border-radius: 20px !important;
+                    overflow: hidden !important;
+                    border: 1px solid rgba(148, 163, 184, 0.22) !important;
+                  }
+
+      # ─── 5단: 전력 · 편의 기기 (3x2 글래스 카드) ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: 전력 · 편의 기기
+            heading_style: subtitle
+            icon: mdi:flash-outline
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_2k_inbeoteo
+                name: 2K 인버터
+                icon: mdi:battery-charging-high
+                icon_color: cyan
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.26), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(6,182,212,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_inbeoteo
+                name: 인버터
+                icon: mdi:flash
+                icon_color: cyan
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(6,182,212,0.26), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(6,182,212,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_naengjanggo
+                name: 냉장고
+                icon: mdi:fridge-outline
+                icon_color: blue
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(59,130,246,0.26), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(59,130,246,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_mulpeompeu
+                name: 물펌프
+                icon: mdi:water-pump
+                icon_color: blue
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(59,130,246,0.26), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(59,130,246,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_sigeojaeg
+                name: 시거잭
+                icon: mdi:power-socket-de
+                icon_color: amber
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(245,158,11,0.26), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(245,158,11,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+              - type: custom:mushroom-entity-card
+                entity: switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_tv
+                name: TV
+                icon: mdi:television
+                icon_color: purple
+                layout: vertical
+                fill_container: true
+                tap_action:
+                  action: toggle
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {{ 'linear-gradient(155deg, rgba(139,92,246,0.28), rgba(15,23,42,0.92))' if is_state(config.entity, 'on') else 'rgba(18,25,38,0.78)' }} !important;
+                      backdrop-filter: blur(14px);
+                      border-color: {{ 'rgba(139,92,246,0.62)' if is_state(config.entity, 'on') else 'rgba(148,163,184,0.16)' }} !important;
+                      transition: transform 0.15s ease !important;
+                    }
+                    ha-card:active { transform: scale(0.95); }
+
+      # ─── 6단: 24시간 실내 온도 & 배터리 트렌드 그래프 ───
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: 최근 24시간 트렌드
+            heading_style: subtitle
+            icon: mdi:chart-areaspline
+            grid_options:
+              columns: full
+          - type: history-graph
+            title: 거실 · 벙커 온도 변화
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.0xa4c138f838529f5d_temperature
+                name: 거실
+              - entity: sensor.0xa4c13846133920c5_temperature
+                name: 벙커
+            card_mod:
+              style: |
+                ha-card {
+                  background: rgba(15, 23, 42, 0.84) !important;
+                  backdrop-filter: blur(14px);
+                  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+                  border-radius: 22px !important;
+                }
+          - type: history-graph
+            title: 배터리 잔량(%) 추이
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.dabat_total_battery
+                name: 통합 잔량
+            card_mod:
+              style: |
+                ha-card {
+                  background: rgba(15, 23, 42, 0.84) !important;
+                  backdrop-filter: blur(14px);
+                  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+                  border-radius: 22px !important;
+                }

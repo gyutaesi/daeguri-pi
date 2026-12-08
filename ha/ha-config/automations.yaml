@@ -1,0 +1,86 @@
+- id: campink_pi_overheat_alert
+  alias: "라즈베리파이 과열 경고 (70°C 이상)"
+  description: "라즈베리파이 CPU 온도가 70°C 이상 3분 지속 시 폴드8로 푸시 알림 전송"
+  mode: single
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo
+      above: 70
+      for:
+        minutes: 3
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "🌡️ 떠호네 행보캠 · 라즈베리파이 과열"
+        message: "현재 CPU 온도가 {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo') }}°C 입니다. 전기실 환기를 확인해 주세요."
+
+- id: campink_controller_disconnect_alert
+  alias: "캠핑크 컨트롤러 통신 끊김 경고"
+  description: "컨트롤러 연결이 2분 이상 끊기면 폴드8로 원인 푸시 알림 전송"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae
+      from: "정상 연결"
+      for:
+        minutes: 2
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "⚠️ 떠호네 행보캠 · 컨트롤러 통신 끊김"
+        message: "상태: {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae') }}"
+
+- id: campink_co_detected_alert
+  alias: "일산화탄소(CO) 감지 긴급 경고"
+  description: "일산화탄소 감지 또는 30ppm 초과 시 폴드8로 즉시 긴급 푸시 알림 전송"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.0xa4c1381bf345ffff_carbon_monoxide
+      to: "on"
+    - trigger: numeric_state
+      entity_id: sensor.0xa4c1381bf345ffff_co
+      above: 30
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "🚨 떠호네 행보캠 · 일산화탄소(CO) 위험!"
+        message: "현재 {{ states('sensor.0xa4c1381bf345ffff_co') }} ppm 감지됨! 즉시 환기하고 히터·가스 기기를 확인해 주세요."
+        data:
+          priority: high
+          ttl: 0
+
+- id: campink_outrigger_open_alert
+  alias: "아웃트리거 펼쳐짐 알림"
+  description: "아웃트리거 자석 센서가 열림(펼쳐짐) 상태로 3초 이상 유지되면 폴드8로 알림 전송"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.0xa4c1380b70e17d22_contact
+      from: "off"
+      to: "on"
+      for:
+        seconds: 3
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "⚠️ 떠호네 행보캠 · 아웃트리거 펼쳐짐"
+        message: "아웃트리거가 펼쳐진 상태입니다. 이동 전 반드시 접혔는지 확인해 주세요."
+
+- id: campink_zigbee_low_battery_alert
+  alias: "지그비 센서 배터리 부족 알림 (15% 이하)"
+  description: "지그비 센서 배터리가 15% 이하로 떨어지면 폴드8로 교체 알림 전송"
+  mode: queued
+  triggers:
+    - trigger: numeric_state
+      entity_id:
+        - sensor.0xa4c1381bf345ffff_battery
+        - sensor.0xa4c1380b70e17d22_battery
+        - sensor.0xa4c138f838529f5d_battery
+        - sensor.0xa4c13846133920c5_battery
+      below: 16
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "🔋 떠호네 행보캠 · 지그비 센서 배터리 부족"
+        message: "{{ trigger.to_state.name }} 잔량이 {{ trigger.to_state.state }}% 입니다. 건전지를 교체해 주세요."

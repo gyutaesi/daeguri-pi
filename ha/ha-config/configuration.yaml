@@ -1,0 +1,146 @@
+# Home Assistant 기본 설정 (16GB SD카드 수명 보호 + 커스텀 테마/리소스/대시보드)
+default_config:
+
+homeassistant:
+  media_dirs:
+    cctv: /config/www/cctv
+  allowlist_external_dirs:
+    - /config/www/cctv
+
+shell_command:
+  prune_cctv_snapshots: "ls -1t /config/www/cctv/*.jpg 2>/dev/null | tail -n +31 | xargs -r rm -f"
+
+# SD카드 쓰기량 최소화 (최근 5일만 보관, 30초 간격 일괄 저장)
+recorder:
+  purge_keep_days: 5
+  commit_interval: 30
+
+# 불필요한 디버그 로그 쓰기 방지
+logger:
+  default: warning
+
+# 커스텀 테마 및 프론트엔드 모듈(Mushroom, Card-Mod) 로드
+frontend:
+  themes: !include_dir_merge_named themes
+  extra_module_url:
+    - /local/mushroom.js
+    - /local/card-mod.js
+    - /local/campink-autosync.js
+
+# 떠호네 행보캠 전용 통합 대시보드
+lovelace:
+  dashboards:
+    campink-main:
+      mode: yaml
+      title: 떠호네 행보캠
+      icon: mdi:rv-truck
+      show_in_sidebar: true
+      filename: dashboards/campink.yaml
+
+# 에바스페커 D2 히터 가상 상태 & 5분 보호 잠금 타이머 + 현재 캠핑카 위치명
+input_boolean:
+  d2_heater_state:
+    name: 에바스페커 D2 히터 상태
+    icon: mdi:fire
+  show_weather_forecast:
+    name: 주간 날씨 예보 펼치기
+    initial: false
+    icon: mdi:weather-partly-cloudy
+  show_battery_detail:
+    name: 배터리 2팩 상세 펼치기
+    initial: false
+    icon: mdi:battery-high
+  show_indoor_detail:
+    name: 실내 온습도 상세 펼치기
+    initial: false
+    icon: mdi:home-thermometer-outline
+  show_heater_controls:
+    name: D2 히터 제어 펼치기
+    initial: false
+    icon: mdi:fire
+  show_ac_controls:
+    name: 에어컨 제어 펼치기
+    initial: false
+    icon: mdi:air-conditioner
+  show_camera_panel:
+    name: CCTV 보안 패널 펼치기
+    initial: false
+    icon: mdi:cctv
+  cctv_guard_mode:
+    name: CCTV 방범 모드
+    icon: mdi:shield-lock
+
+input_text:
+  campink_location_name:
+    name: 현재 캠핑카 위치
+    initial: "경기도 화성시"
+    icon: mdi:map-marker
+
+timer:
+  d2_heater_lock:
+    name: 에바스페커 D2 보호 잠금
+    duration: "00:05:00"
+    restore: true
+    icon: mdi:lock-clock
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+# daBat600 2팩 (총 1,200Ah) 통합 잔량 / 전력 / 전류 템플릿 센서 (그래프 기록용)
+# 2팩 모두 정상일 때만 갱신하고, 한쪽 BLE가 일시 끊길 때는 직전 유효값을 유지해 그래프 출렁임 방지
+template:
+  - sensor:
+      - name: "daBat Total Battery"
+        unique_id: dabat_total_battery
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        availability: >-
+          {{ (is_number(states('sensor.dl_02020224032507019_battery'))
+              and is_number(states('sensor.dl_02020224032507022_battery')))
+             or (this is defined and is_number(this.state)) }}
+        state: >-
+          {% set b1 = states('sensor.dl_02020224032507019_battery') %}
+          {% set b2 = states('sensor.dl_02020224032507022_battery') %}
+          {% if is_number(b1) and is_number(b2) %}
+            {{ ((b1 | float + b2 | float) / 2) | round(1) }}
+          {% else %}
+            {{ this.state }}
+          {% endif %}
+
+      - name: "daBat Total Power"
+        unique_id: dabat_total_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: >-
+          {{ (is_number(states('sensor.dl_02020224032507019_power'))
+              and is_number(states('sensor.dl_02020224032507022_power')))
+             or (this is defined and is_number(this.state)) }}
+        state: >-
+          {% set p1 = states('sensor.dl_02020224032507019_power') %}
+          {% set p2 = states('sensor.dl_02020224032507022_power') %}
+          {% if is_number(p1) and is_number(p2) %}
+            {{ ((p1 | float) + (p2 | float)) | round(0) | int }}
+          {% else %}
+            {{ this.state }}
+          {% endif %}
+
+      - name: "daBat Total Current"
+        unique_id: dabat_total_current
+        unit_of_measurement: "A"
+        device_class: current
+        state_class: measurement
+        availability: >-
+          {{ (is_number(states('sensor.dl_02020224032507019_current'))
+              and is_number(states('sensor.dl_02020224032507022_current')))
+             or (this is defined and is_number(this.state)) }}
+        state: >-
+          {% set c1 = states('sensor.dl_02020224032507019_current') %}
+          {% set c2 = states('sensor.dl_02020224032507022_current') %}
+          {% if is_number(c1) and is_number(c2) %}
+            {{ ((c1 | float) + (c2 | float)) | round(1) }}
+          {% else %}
+            {{ this.state }}
+          {% endif %}

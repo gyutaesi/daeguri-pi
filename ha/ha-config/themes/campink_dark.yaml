@@ -1,0 +1,55 @@
+Campink Dark:
+  modes:
+    dark:
+      # 깊은 옵시디언 배경 + 은은한 밤하늘 방사형 그라데이션 + 유리 질감 카드 서피스
+      primary-background-color: "#080C14"
+      lovelace-background: "radial-gradient(circle at 18% 0%, rgba(14, 116, 144, 0.16) 0%, rgba(8, 12, 20, 0) 45%), radial-gradient(circle at 86% 12%, rgba(245, 158, 11, 0.10) 0%, rgba(8, 12, 20, 0) 40%), #080C14"
+      secondary-background-color: "#0E1420"
+      card-background-color: "rgba(18, 25, 38, 0.86)"
+      ha-card-background: "rgba(18, 25, 38, 0.86)"
+      ha-card-border-color: "rgba(148, 163, 184, 0.16)"
+      ha-card-border-width: "1px"
+      ha-card-border-radius: "20px"
+      ha-card-box-shadow: "0 10px 28px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.05)"
+
+      # 헤더 & 사이드바
+      app-header-background-color: "#0A0F1A"
+      app-header-text-color: "#F1F5F9"
+      sidebar-background-color: "#0A0F1A"
+      sidebar-selected-background-color: "rgba(245, 158, 11, 0.16)"
+      sidebar-selected-icon-color: "#F59E0B"
+      sidebar-selected-text-color: "#F8FAFC"
+      sidebar-icon-color: "#64748B"
+      sidebar-text-color: "#CBD5E1"
+
+      # 텍스트 & 구분선
+      primary-text-color: "#F8FAFC"
+      secondary-text-color: "#94A3B8"
+      disabled-text-color: "#475569"
+      divider-color: "rgba(148, 163, 184, 0.12)"
+
+      # 포인트 컬러 & Mushroom 커스텀 변수
+      primary-color: "#F59E0B"
+      accent-color: "#06B6D4"
+      state-active-color: "#F59E0B"
+      state-light-active-color: "#F59E0B"
+      state-switch-active-color: "#06B6D4"
+      state-binary_sensor-active-color: "#10B981"
+
+      mush-card-primary-font-size: "14px"
+      mush-card-secondary-font-size: "12px"
+      mush-card-primary-font-weight: "700"
+      mush-spacing: "10px"
+      mush-control-border-radius: "14px"
+      mush-chip-border-radius: "999px"
+      mush-chip-background: "#121926"
+      mush-chip-border-color: "rgba(148, 163, 184, 0.16)"
+      mush-chip-border-width: "1px"
+      mush-chip-height: "36px"
+      mush-rgb-amber: "245, 158, 11"
+      mush-rgb-cyan: "6, 182, 212"
+      mush-rgb-blue: "59, 130, 246"
+      mush-rgb-green: "16, 185, 129"
+      mush-rgb-purple: "139, 92, 246"
+      mush-rgb-red: "239, 68, 68"
+      mush-rgb-orange: "249, 115, 22"

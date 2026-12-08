@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+*.env
+!*.env.example
+secrets.yaml
+
+# ESPHome build & cache
+esphome/.esphome/
+
+# Home Assistant / Mosquitto / Zigbee2MQTT runtime data
+ha/mosquitto/data/
+ha/ha-config/.storage/
+ha/ha-config/home-assistant_v2.db*
+ha/ha-config/home-assistant.log*
+ha/ha-config/.HA_VERSION
+ha/ha-config/.cloud/
+ha/ha-config/deps/
+ha/ha-config/tts/
+ha/zigbee2mqtt/database.db*
+ha/zigbee2mqtt/state.json
+ha/zigbee2mqtt/coordinator_backup.json
+ha/zigbee2mqtt/log/

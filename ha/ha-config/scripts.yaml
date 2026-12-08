@@ -1,0 +1,97 @@
+d2_heater_safe_toggle:
+  alias: "에바스페커 D2 안전 토글 (5분 보호 잠금)"
+  icon: mdi:fire
+  mode: single
+  sequence:
+    # 보호 잠금 타이머가 돌고 있으면 절대 스위치봇을 누르지 않고 차단
+    - condition: state
+      entity_id: timer.d2_heater_lock
+      state: "idle"
+    # 연타 방지를 위해 잠금 타이머부터 즉시 시작
+    - action: timer.start
+      target:
+        entity_id: timer.d2_heater_lock
+      data:
+        duration: "00:05:00"
+    # 스위치봇 봇 실행 (3초 길게 누름)
+    - action: switch.turn_on
+      target:
+        entity_id: switch.kaempingka_hiteo
+    # 가상 가동 상태 반전
+    - action: input_boolean.toggle
+      target:
+        entity_id: input_boolean.d2_heater_state
+
+d2_heater_sync_only:
+  alias: "에바스페커 D2 상태만 수동 보정 (봇 미작동)"
+  icon: mdi:sync
+  mode: single
+  sequence:
+    - action: input_boolean.toggle
+      target:
+        entity_id: input_boolean.d2_heater_state
+
+update_location_from_fold8:
+  alias: "폴드8 현재 위치로 캠핑카 위치·날씨 갱신"
+  icon: mdi:crosshairs-gps
+  mode: single
+  sequence:
+    - condition: template
+      value_template: >-
+        {{ state_attr('device_tracker.poldeu8', 'latitude') is not none
+           and state_attr('device_tracker.poldeu8', 'longitude') is not none }}
+    - action: homeassistant.set_location
+      data:
+        latitude: "{{ state_attr('device_tracker.poldeu8', 'latitude') }}"
+        longitude: "{{ state_attr('device_tracker.poldeu8', 'longitude') }}"
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.campink_location_name
+      data:
+        value: >-
+          {% set loc = states('sensor.poldeu8_geocoded_location') %}
+          {% set adm = state_attr('sensor.poldeu8_geocoded_location', 'Administrative Area') %}
+          {% set sub = state_attr('sensor.poldeu8_geocoded_location', 'Sub Locality') or state_attr('sensor.poldeu8_geocoded_location', 'Locality') %}
+          {% if adm and sub %}
+            {{ adm }} {{ sub }}
+          {% elif loc not in ('unknown', 'unavailable', '') %}
+            {{ loc[:24] }}
+          {% else %}
+            {{ state_attr('device_tracker.poldeu8', 'latitude') | round(3) }}, {{ state_attr('device_tracker.poldeu8', 'longitude') | round(3) }}
+          {% endif %}
+
+refresh_bms_packs:
+  alias: "daBat600 BMS 2팩 순차 새로고침"
+  icon: mdi:battery-sync
+  mode: single
+  sequence:
+    - action: homeassistant.update_entity
+      target:
+        entity_id: sensor.dl_02020224032507019_battery
+    - delay: "00:00:05"
+    - action: homeassistant.update_entity
+      target:
+        entity_id: sensor.dl_02020224032507022_battery
+
+cctv_send_snapshot:
+  alias: "CCTV 스냅샷 저장(최근 30장) 및 폴드8 푸시"
+  icon: mdi:camera
+  mode: single
+  sequence:
+    - variables:
+        fname: "{{ now().strftime('%Y-%m-%d_%H%M%S') }}.jpg"
+    - action: camera.snapshot
+      target:
+        entity_id: camera.kaempingka_live_view
+      data:
+        filename: "/config/www/cctv/{{ fname }}"
+    - action: shell_command.prune_cctv_snapshots
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "📸 떠호네 행보캠 · CCTV 스냅샷"
+        message: "{{ now().strftime('%m/%d %H:%M:%S') }} 캠핑카 CCTV 스냅샷이 저장되었습니다."
+        data:
+          image: "/local/cctv/{{ fname }}"
+          clickAction: /media-browser/browser
+          priority: high
+          ttl: 0
