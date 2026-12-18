@@ -92,6 +92,6 @@ cctv_send_snapshot:
         message: "{{ now().strftime('%m/%d %H:%M:%S') }} 캠핑카 CCTV 스냅샷이 저장되었습니다."
         data:
           image: "/local/cctv/{{ fname }}"
-          clickAction: /media-browser/browser
+          clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
           priority: high
           ttl: 0

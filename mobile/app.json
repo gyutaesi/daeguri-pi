@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "데구리",
+    "slug": "daeguri-campink",
+    "scheme": "daeguri",
+    "version": "1.0.5",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#161718",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.daeguri.campink",
+      "versionCode": 5,
+      "adaptiveIcon": {
+        "backgroundColor": "#161718",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png",
+      "name": "데구리 · 떠호네 행보캠",
+      "shortName": "데구리",
+      "backgroundColor": "#161718",
+      "themeColor": "#161718"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-video",
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "캠핑카 위치와 날씨를 갱신하기 위해 현재 위치를 사용합니다."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b4a599fe-5e15-4262-963b-0471d2614be0"
+      }
+    },
+    "owner": "gyutae"
+  }
+}
