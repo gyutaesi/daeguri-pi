@@ -1,0 +1,429 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  BackHandler,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { CampinkProvider, useCampink } from './src/context/CampinkContext';
+import { TopBar } from './src/components/TopBar';
+import { VehicleHero } from './src/components/VehicleHero';
+import { VehicleActionSheet } from './src/components/VehicleActionSheet';
+import { QuickControlsRow } from './src/components/QuickControlsRow';
+import { QuickControlsModal } from './src/components/QuickControlsModal';
+import { DetailSection, FlatMenuList } from './src/components/FlatMenuList';
+import { ClimateDetailPane } from './src/components/details/ClimateDetailPane';
+import { PowerDetailPane } from './src/components/details/PowerDetailPane';
+import { SecurityDetailPane } from './src/components/details/SecurityDetailPane';
+import { SystemDetailPane } from './src/components/details/SystemDetailPane';
+import { SettingsModal } from './src/components/SettingsModal';
+import { AppSettingsModal } from './src/components/AppSettingsModal';
+import { NotificationCenterModal } from './src/components/NotificationCenterModal';
+import { COLORS, FOLD_BREAKPOINT, RADIUS, SPACING } from './src/theme/tokens';
+import { PreviewMode } from './src/types/ha';
+import { AlertSection } from './src/types/alerts';
+
+const DashboardScreen: React.FC = () => {
+  const { width, height } = useWindowDimensions();
+  const { toast, appPrefs } = useCampink();
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
+  const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
+  const [foldedDetail, setFoldedDetail] = useState<DetailSection | null>(null);
+  const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+  const [haSettingsOpen, setHaSettingsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [quickEditorOpen, setQuickEditorOpen] = useState(false);
+  const [vehicleActionsOpen, setVehicleActionsOpen] = useState(false);
+  const [pendingMediaPath, setPendingMediaPath] = useState<string | null>(null);
+  const [leftViewportH, setLeftViewportH] = useState(0);
+  const [leftContentH, setLeftContentH] = useState(0);
+
+  useEffect(() => {
+    setSelectedSection(appPrefs.defaultSection);
+  }, [appPrefs.defaultSection]);
+
+  const isUnfolded =
+    previewMode === 'unfolded'
+      ? true
+      : previewMode === 'folded'
+      ? false
+      : width >= FOLD_BREAKPOINT;
+
+  // Compact the unfolded left hub vertically when the viewport is short (e.g. Fold8 unfolded)
+  // so the whole home column fits without a slight vertical scroll.
+  const unfoldedDensity: 'normal' | 'compact' | 'dense' =
+    height <= 712 ? 'dense' : height < 850 ? 'compact' : 'normal';
+
+  // Handle HA push notification deep links: daeguri://security?media=/local/cctv/...
+  const handleDeepLink = useCallback(
+    (url: string | null | undefined) => {
+      if (!url) return;
+      try {
+        const lower = url.toLowerCase();
+        if (lower.includes('security') || lower.includes('cctv')) {
+          setSelectedSection('security');
+          if (!isUnfolded) setFoldedDetail('security');
+          const match = url.match(/[?&]media=([^&]+)/i);
+          if (match && match[1]) {
+            setPendingMediaPath(decodeURIComponent(match[1]));
+          }
+        } else if (lower.includes('climate')) {
+          setSelectedSection('climate');
+          if (!isUnfolded) setFoldedDetail('climate');
+        } else if (lower.includes('power')) {
+          setSelectedSection('power');
+          if (!isUnfolded) setFoldedDetail('power');
+        } else if (lower.includes('system')) {
+          setSelectedSection('system');
+          if (!isUnfolded) setFoldedDetail('system');
+        }
+      } catch {
+        // Ignore malformed deep links
+      }
+    },
+    [isUnfolded]
+  );
+
+  useEffect(() => {
+    Linking.getInitialURL().then(handleDeepLink).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
+    return () => sub.remove();
+  }, [handleDeepLink]);
+
+  // Support Android OS back gesture/button when inside a folded detail screen
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isUnfolded && foldedDetail !== null) {
+        setFoldedDetail(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [isUnfolded, foldedDetail]);
+
+  const isForcedFoldedOnWide = Platform.OS === 'web' && previewMode === 'folded' && width >= FOLD_BREAKPOINT;
+  // Never let a few pixels of native font-metric overflow create a tiny vertical scroll
+  // in the unfolded left hub. Only enable scrolling when content genuinely exceeds the viewport.
+  const allowLeftScroll = leftViewportH > 0 && leftContentH - leftViewportH > 12;
+
+  const handleSelectSection = (section: DetailSection) => {
+    setSelectedSection(section);
+    if (!isUnfolded) {
+      setFoldedDetail(section);
+    }
+  };
+
+  const openConnectionSettings = () => {
+    setAppSettingsOpen(false);
+    setHaSettingsOpen(true);
+  };
+
+  const handleOpenAlertSection = (section: AlertSection) => {
+    handleSelectSection(section);
+  };
+
+  const renderDetailPane = (section: DetailSection, onBack?: () => void) => {
+    switch (section) {
+      case 'climate':
+        return <ClimateDetailPane onBack={onBack} />;
+      case 'power':
+        return <PowerDetailPane onBack={onBack} />;
+      case 'security':
+        return (
+          <SecurityDetailPane
+            onBack={onBack}
+            initialMediaPath={pendingMediaPath}
+            onClearInitialMedia={() => setPendingMediaPath(null)}
+          />
+        );
+      case 'system':
+        return <SystemDetailPane onOpenSettings={() => setHaSettingsOpen(true)} onBack={onBack} />;
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+      <StatusBar style="light" />
+
+      {Platform.OS === 'web' && (
+        <TopBar
+          previewMode={previewMode}
+          onChangePreviewMode={(mode) => {
+            setPreviewMode(mode);
+            if (mode === 'folded') setFoldedDetail(null);
+          }}
+          onOpenSettings={() => setAppSettingsOpen(true)}
+          onOpenConnection={openConnectionSettings}
+          effectiveUnfolded={isUnfolded}
+        />
+      )}
+
+      {isUnfolded ? (
+        <View style={styles.unfoldedOuter}>
+          <View style={[styles.canvas, styles.canvasUnfolded, styles.twoColRow]}>
+            {/* Left Master Hub: Fixed in place */}
+            <ScrollView
+              style={styles.leftCol}
+              contentContainerStyle={[
+                styles.leftPaneScrollContent,
+                unfoldedDensity === 'compact' && styles.leftPaneScrollContentCompact,
+                unfoldedDensity === 'dense' && styles.leftPaneScrollContentDense,
+              ]}
+              showsVerticalScrollIndicator={false}
+              scrollEnabled={allowLeftScroll}
+              bounces={false}
+              alwaysBounceVertical={false}
+              overScrollMode="never"
+              onLayout={(e) => setLeftViewportH(Math.round(e.nativeEvent.layout.height))}
+              onContentSizeChange={(_w, h) => setLeftContentH(Math.round(h))}
+            >
+              <VehicleHero
+                density={unfoldedDensity}
+                onOpenSettings={() => setAppSettingsOpen(true)}
+                onOpenNotifications={() => setNotificationsOpen(true)}
+                onOpenConnection={openConnectionSettings}
+                onOpenActions={() => setVehicleActionsOpen(true)}
+              />
+              <View style={styles.leftControlGroup}>
+                <QuickControlsRow
+                  density={unfoldedDensity}
+                  onOpenEditor={() => setQuickEditorOpen(true)}
+                />
+                <FlatMenuList
+                  activeSection={selectedSection}
+                  isUnfolded={true}
+                  density={unfoldedDensity}
+                  topMargin={
+                    unfoldedDensity === 'dense' ? 10 : unfoldedDensity === 'compact' ? 12 : 16
+                  }
+                  onSelectSection={handleSelectSection}
+                />
+              </View>
+            </ScrollView>
+
+            <View style={styles.colDivider} />
+
+            {/* Right Detail Pane: Scrolls independently */}
+            <ScrollView
+              style={styles.rightCol}
+              contentContainerStyle={styles.paneScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {renderDetailPane(selectedSection)}
+            </ScrollView>
+          </View>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[styles.scrollContent, styles.scrollContentFolded]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View
+            style={[
+              styles.canvas,
+              !foldedDetail && styles.canvasHomeGrow,
+              isForcedFoldedOnWide ? styles.canvasFolded : undefined,
+              isForcedFoldedOnWide && styles.foldedPreviewFrame,
+            ]}
+          >
+            {foldedDetail ? (
+              <View style={styles.singleCol}>
+                {renderDetailPane(foldedDetail, () => setFoldedDetail(null))}
+              </View>
+            ) : (
+              <View style={styles.homeColumn}>
+                <VehicleHero
+                  onOpenSettings={() => setAppSettingsOpen(true)}
+                  onOpenNotifications={() => setNotificationsOpen(true)}
+                  onOpenConnection={openConnectionSettings}
+                  onOpenActions={() => setVehicleActionsOpen(true)}
+                />
+                <QuickControlsRow onOpenEditor={() => setQuickEditorOpen(true)} />
+                <FlatMenuList
+                  activeSection={null}
+                  isUnfolded={false}
+                  onSelectSection={handleSelectSection}
+                />
+              </View>
+            )}
+          </View>
+        </ScrollView>
+      )}
+
+      {toast && (
+        <View style={styles.toastWrap} pointerEvents="none">
+          <View style={styles.toastPill}>
+            <Text style={styles.toastText}>{toast}</Text>
+          </View>
+        </View>
+      )}
+
+      <AppSettingsModal
+        visible={appSettingsOpen}
+        onClose={() => setAppSettingsOpen(false)}
+        onOpenQuickEditor={() => setQuickEditorOpen(true)}
+        onOpenConnection={openConnectionSettings}
+      />
+      <SettingsModal visible={haSettingsOpen} onClose={() => setHaSettingsOpen(false)} />
+      <NotificationCenterModal
+        visible={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onOpenSection={handleOpenAlertSection}
+      />
+      <QuickControlsModal visible={quickEditorOpen} onClose={() => setQuickEditorOpen(false)} />
+      <VehicleActionSheet
+        visible={vehicleActionsOpen}
+        onClose={() => setVehicleActionsOpen(false)}
+      />
+    </SafeAreaView>
+  );
+};
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <CampinkProvider>
+        <DashboardScreen />
+      </CampinkProvider>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  unfoldedOuter: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: Platform.OS === 'web' ? 6 : 10,
+  },
+  leftPaneScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingBottom: Platform.OS === 'web' ? 12 : 16,
+  },
+  leftPaneScrollContentCompact: {
+    paddingBottom: 8,
+  },
+  leftPaneScrollContentDense: {
+    paddingBottom: 0,
+  },
+  leftControlGroup: {
+    width: '100%',
+  },
+  paneScrollContent: {
+    paddingBottom: 24,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: Platform.OS === 'web' ? 16 : 20,
+  },
+  scrollContentFolded: {
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: Platform.OS === 'web' ? 4 : 8,
+  },
+  canvas: {
+    width: '100%',
+  },
+  canvasHomeGrow: {
+    flexGrow: 1,
+  },
+  canvasUnfolded: {
+    maxWidth: 1060,
+    flex: 1,
+  },
+  canvasFolded: {
+    maxWidth: 420,
+  },
+  foldedPreviewFrame: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.xl,
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.xl,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SPACING.lg,
+  },
+  leftCol: {
+    flex: 0.95,
+    minWidth: 0,
+  },
+  colDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    backgroundColor: COLORS.divider,
+  },
+  rightCol: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  singleCol: {
+    gap: SPACING.sm,
+  },
+  homeColumn: {
+    flex: 1,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    paddingVertical: 4,
+    marginBottom: SPACING.xs,
+  },
+  backIconCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backText: {
+    color: COLORS.textSecondary,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  toastWrap: {
+    position: 'absolute',
+    bottom: 24,
+    left: 16,
+    right: 16,
+    alignItems: 'center',
+  },
+  toastPill: {
+    backgroundColor: COLORS.surfaceElevated,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: RADIUS.pill,
+  },
+  toastText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+});

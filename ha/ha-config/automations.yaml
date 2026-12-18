@@ -13,6 +13,8 @@
       data:
         title: "🌡️ 떠호네 행보캠 · 라즈베리파이 과열"
         message: "현재 CPU 온도가 {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo') }}°C 입니다. 전기실 환기를 확인해 주세요."
+        data:
+          clickAction: "daeguri://system"
 
 - id: campink_controller_disconnect_alert
   alias: "캠핑크 컨트롤러 통신 끊김 경고"
@@ -29,6 +31,8 @@
       data:
         title: "⚠️ 떠호네 행보캠 · 컨트롤러 통신 끊김"
         message: "상태: {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae') }}"
+        data:
+          clickAction: "daeguri://system"
 
 - id: campink_co_detected_alert
   alias: "일산화탄소(CO) 감지 긴급 경고"
@@ -47,6 +51,7 @@
         title: "🚨 떠호네 행보캠 · 일산화탄소(CO) 위험!"
         message: "현재 {{ states('sensor.0xa4c1381bf345ffff_co') }} ppm 감지됨! 즉시 환기하고 히터·가스 기기를 확인해 주세요."
         data:
+          clickAction: "daeguri://security"
           priority: high
           ttl: 0
 
@@ -66,6 +71,8 @@
       data:
         title: "⚠️ 떠호네 행보캠 · 아웃트리거 펼쳐짐"
         message: "아웃트리거가 펼쳐진 상태입니다. 이동 전 반드시 접혔는지 확인해 주세요."
+        data:
+          clickAction: "daeguri://security"
 
 - id: campink_zigbee_low_battery_alert
   alias: "지그비 센서 배터리 부족 알림 (15% 이하)"
@@ -84,3 +91,5 @@
       data:
         title: "🔋 떠호네 행보캠 · 지그비 센서 배터리 부족"
         message: "{{ trigger.to_state.name }} 잔량이 {{ trigger.to_state.state }}% 입니다. 건전지를 교체해 주세요."
+        data:
+          clickAction: "daeguri://system"
