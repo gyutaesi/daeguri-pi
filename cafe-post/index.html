@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카페 글 미리보기 · 데구리 캠핑카 앱</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#f5f6f8;font-family:"Apple SD Gothic Neo","Nanum Gothic","Noto Sans KR",sans-serif;color:#222;-webkit-font-smoothing:antialiased}
+.guide{max-width:900px;margin:28px auto 0;padding:20px 24px;border-radius:12px;background:#fff8e6;border:1px solid #f3d58a;font-size:14px;line-height:1.7;color:#5a4a1e}
+.guide h2{font-size:16px;margin-bottom:6px;color:#3d3110}
+.guide ol{padding-left:20px}
+.guide code{background:#fff;border:1px solid #f0dca6;border-radius:4px;padding:1px 5px;font-size:13px}
+.cafe{max-width:900px;margin:20px auto 60px;background:#fff;border:1px solid #e5e7eb;border-radius:4px}
+.cafe-top{display:flex;align-items:center;gap:8px;padding:14px 28px;border-bottom:1px solid #eee;font-size:13px;color:#03c75a;font-weight:700}
+.cafe-top span{color:#888;font-weight:500}
+.head{padding:28px 36px 20px;border-bottom:1px solid #eee}
+.board{font-size:13px;color:#03c75a;font-weight:700}
+.title{margin-top:8px;font-size:26px;font-weight:700;line-height:1.4;color:#111}
+.meta{margin-top:16px;display:flex;align-items:center;gap:10px;font-size:13px;color:#888}
+.avatar{width:36px;height:36px;border-radius:50%;background:#ffb35c;display:grid;place-items:center;font-size:18px}
+.meta b{color:#222;font-size:14px}
+.body{padding:36px 36px 48px;font-size:16px;line-height:1.9;color:#333}
+.body p{margin:0 0 4px}
+.body .gap{height:24px}
+.body img{display:block;width:100%;border-radius:2px;margin:18px 0 6px}
+.cap{font-size:13px;color:#999;text-align:center;margin-bottom:10px}
+.quote{margin:34px 0 14px;padding:4px 0 4px 16px;border-left:4px solid #03c75a;font-size:20px;font-weight:700;color:#111}
+.list{margin:10px 0 0 0;list-style:none}
+.list li{padding-left:4px}
+.hl{background:linear-gradient(transparent 60%,#fff1a8 60%)}
+.tags{margin-top:30px;color:#03c75a;font-size:15px}
+.note{display:block;margin:8px 0 14px;padding:10px 14px;border-radius:8px;background:#fff8e6;border:1px dashed #e8b84a;font-size:13px;line-height:1.6;color:#8a6a12}
+.note:before{content:"✏️ 작성 팁 · "; font-weight:700}
+.copybar{position:fixed;right:24px;bottom:24px;display:flex;gap:8px}
+.copybar button{border:0;border-radius:999px;padding:12px 18px;background:#03c75a;color:#fff;font-weight:700;font-size:14px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.15)}
+.copybar button.sec{background:#333}
+body.clean .note,body.clean .guide{display:none}
+</style></head>
+<body>
+
+<div class="guide">
+  <h2>📝 이 페이지는 네이버 카페 글 미리보기예요</h2>
+  <ol>
+    <li>노란 <b>✏️ 작성 팁</b> 상자는 실제 글에는 넣지 않는 메모예요. 우측 하단 <b>팁 숨기기</b>를 누르면 실제 글 모양만 볼 수 있어요.</li>
+    <li>이미지는 스마트에디터에서 <b>사진</b> 버튼으로 직접 올려주세요: <code>02-app-features.png</code>, <code>03-how-it-works.png</code> (이 폴더 안에 있어요)</li>
+    <li>소제목은 에디터의 <b>인용구</b>(세로줄 스타일)를 쓰면 이 미리보기와 비슷하게 보여요.</li>
+    <li><b>본문 텍스트 복사</b> 버튼을 누르면 글만 복사돼요. 붙여넣은 뒤 사진만 자리에 끼워 넣으면 돼요.</li>
+  </ol>
+</div>
+
+<div class="cafe">
+  <div class="cafe-top">N 카페 <span>· 캠핑카 동호회</span></div>
+  <div class="head">
+    <div class="board">자작 · 튜닝 후기</div>
+    <div class="title" id="title">[자작] 밖에서도 휴대폰으로 캠핑카를 제어하는 앱을 만들어봤어요 🚐📱</div>
+    <div class="meta"><div class="avatar">🚐</div><div><b>데구리</b><br>2026.12.20. 01:20 · 조회 0</div></div>
+  </div>
+
+  <div class="body" id="post">
+    <p>안녕하세요, <b>떠호네 행보캠 '데구리'</b> 차주입니다 :)</p>
+    <div class="gap"></div>
+    <p>캠핑카를 세워두고 집에 와 있으면</p>
+    <p>"보일러는 잘 돌고 있나?", "배터리는 괜찮나?" 이런 게 늘 신경 쓰이더라고요.</p>
+    <p>그래서 틈틈이, <span class="hl">밖에서도 휴대폰으로 캠핑카 상태를 보고 켜고 끌 수 있는 앱</span>을 직접 만들어봤어요.</p>
+    <span class="note">만들게 된 계기는 실제 경험으로 바꿔주세요. 예) 한겨울에 동파가 걱정돼서 새벽에 차까지 다녀온 일 등. 이런 이야기가 제일 공감받아요.</span>
+
+    <img src="../mobile/assets/hero-autumn.jpg" alt="캠핑카 사진">
+    <div class="cap">우리 데구리 🍂</div>
+    <span class="note">여기엔 실제 캠핑카 사진을 넣어주세요 (번호판은 가리고요). 사진으로 시작하면 글이 훨씬 잘 읽혀요.</span>
+
+    <div class="quote">이런 걸 할 수 있어요</div>
+    <img src="02-app-features.png" alt="앱 기능 소개">
+    <ul class="list">
+      <li>💡 밖에서도 조명 · 가전 켜고 끄기, 밝기 조절</li>
+      <li>🔋 배터리 잔량, 앞으로 얼마나 더 쓸 수 있는지 확인</li>
+      <li>🔥 보일러 원격 제어 + 추워지면 <b>알아서 켜지는 동파 방지</b></li>
+      <li>📹 CCTV로 차 주변 확인, 일산화탄소 경보</li>
+      <li>🔔 문제가 생기면 휴대폰으로 바로 알림</li>
+    </ul>
+    <div class="gap"></div>
+    <p>버튼 하나로 <b>'취침 모드'</b>, <b>'출발 정리'</b>처럼 여러 개를 한 번에 켜고 끌 수도 있어요.</p>
+    <span class="note">"제가 제일 잘 쓰는 기능은 ○○예요" 한 줄을 넣으면 좋아요. 기능 나열보다 실제 사용담이 더 와닿아요.</span>
+
+    <div class="quote">어떻게 만들었냐면요 (간단히!)</div>
+    <img src="03-how-it-works.png" alt="연결 구조">
+    <p>캠핑카 안에 <b>손바닥만 한 작은 컴퓨터(라즈베리파이)</b>를 하나 넣었어요.</p>
+    <p>이 컴퓨터가 조명 · 배터리 · 보일러 · 센서와 대화하고,</p>
+    <p>저는 휴대폰 앱으로 이 컴퓨터에 접속해서 어디서든 확인하고 조작하는 방식이에요.</p>
+    <div class="gap"></div>
+    <p>순정 컨트롤러는 그대로 두고 와이파이로 연결해서, 원래 쓰던 패널도 그대로 쓸 수 있어요.</p>
+    <p>밖에서 들어오는 통로는 <b>나만 쓸 수 있게 잠가둬서</b> 다른 사람은 접속할 수 없고요.</p>
+    <span class="note">"원래 패널도 그대로 쓸 수 있다"는 부분은 실제와 맞는지 확인해 주세요. 기술 용어는 이 정도면 충분하고, 궁금한 분은 댓글로 물어보시게 두는 게 좋아요.</span>
+
+    <div class="quote">만들면서 있었던 일</div>
+    <p>캠핑카에 들고 가기 전에, 집에서 테스트하려고 <b>가짜 캠핑카 컨트롤러</b>까지 만들어서 연습했어요 😅</p>
+    <p>그리고 무선랜이 자꾸 끊겨서 한참 헤맸는데, 설정 하나 바꾸고 나서야 안정적으로 붙더라고요.</p>
+    <p>지금은 차에 전원만 넣으면 알아서 켜지고, 혹시 멈춰도 스스로 다시 살아나게 해뒀어요.</p>
+    <span class="note">실제로 겪은 에피소드 1~2개로 바꾸거나 더해주세요. 고생담이 있으면 글이 훨씬 재밌어져요.</span>
+
+    <div class="quote">마무리</div>
+    <p>아직 계속 다듬는 중이라 앞으로도 기능을 하나씩 더해볼 생각이에요.</p>
+    <p>비슷한 걸 해보고 싶으신 분 계시면 편하게 댓글 남겨주세요.</p>
+    <p>아는 선에서 최대한 알려드릴게요 🙌</p>
+
+    <div class="tags">#캠핑카 #스마트캠핑카 #캠핑카자작 #라즈베리파이 #홈어시스턴트</div>
+  </div>
+</div>
+
+<div class="copybar">
+  <button class="sec" onclick="document.body.classList.toggle('clean');this.textContent=document.body.classList.contains('clean')?'팁 보기':'팁 숨기기'">팁 숨기기</button>
+  <button onclick="copyText()">본문 텍스트 복사</button>
+</div>
+<script>
+function copyText(){
+  const post=document.getElementById('post').cloneNode(true);
+  post.querySelectorAll('.note,.cap').forEach(n=>n.remove());
+  post.querySelectorAll('img').forEach(i=>i.replaceWith(document.createTextNode('\n[📷 사진: '+i.alt+']\n')));
+  post.querySelectorAll('.quote').forEach(q=>q.textContent='\n■ '+q.textContent+'\n');
+  post.querySelectorAll('.gap').forEach(g=>g.textContent='\n');
+  post.querySelectorAll('p,li').forEach(p=>p.append('\n'));
+  const text=document.getElementById('title').textContent+'\n\n'+post.textContent.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+  navigator.clipboard.writeText(text).then(()=>alert('본문이 복사됐어요! 카페 에디터에 붙여넣고 [📷 사진] 자리에 이미지를 넣어주세요.'));
+}
+</script>
+</body></html>
