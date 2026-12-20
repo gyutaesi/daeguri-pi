@@ -69,6 +69,36 @@ input_boolean:
   cctv_guard_mode:
     name: CCTV 방범 모드
     icon: mdi:shield-lock
+  d2_freeze_guard:
+    name: D2 보일러 동파 방지 자동화
+    initial: false
+    icon: mdi:snowflake-thermometer
+
+input_number:
+  d2_freeze_start_temp:
+    name: 동파 방지 가동 시작 온도
+    min: -5
+    max: 10
+    step: 1
+    initial: 3
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-down
+  d2_freeze_stop_temp:
+    name: 동파 방지 정지 목표 온도
+    min: 5
+    max: 20
+    step: 1
+    initial: 12
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-up
+  d2_freeze_min_battery:
+    name: 동파 방지 최소 배터리 하한
+    min: 20
+    max: 60
+    step: 5
+    initial: 30
+    unit_of_measurement: "%"
+    icon: mdi:battery-lock
 
 input_text:
   campink_location_name:

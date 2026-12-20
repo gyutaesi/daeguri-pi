@@ -93,3 +93,139 @@
         message: "{{ trigger.to_state.name }} 잔량이 {{ trigger.to_state.state }}% 입니다. 건전지를 교체해 주세요."
         data:
           clickAction: "daeguri://system"
+
+- id: campink_d2_freeze_guard_on
+  alias: "동파 방지 · D2 보일러 자동 가동"
+  description: "실내 최저 온도가 설정 시작 온도 이하로 내려가면 안전 조건 확인 후 D2 보일러 자동 가동"
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/5"
+    - trigger: state
+      entity_id:
+        - sensor.0xa4c138f838529f5d_temperature
+        - sensor.0xa4c13846133920c5_temperature
+  conditions:
+    - condition: state
+      entity_id: input_boolean.d2_freeze_guard
+      state: "on"
+    - condition: state
+      entity_id: binary_sensor.kaempingka_espar_d2_monitor_heater_heating
+      state: "off"
+      for:
+        minutes: 15
+    - condition: state
+      entity_id: timer.d2_heater_lock
+      state: "idle"
+    - condition: state
+      entity_id: binary_sensor.0xa4c1381bf345ffff_carbon_monoxide
+      state: "off"
+    - condition: template
+      value_template: >-
+        {% set bat = states('sensor.dabat_total_battery') | float(0) %}
+        {% set min_bat = states('input_number.d2_freeze_min_battery') | float(30) %}
+        {% set t1 = states('sensor.0xa4c138f838529f5d_temperature') %}
+        {% set t2 = states('sensor.0xa4c13846133920c5_temperature') %}
+        {% set temps = [t1 | float(99), t2 | float(99)] | reject('equalto', 99) | list %}
+        {% set start_t = states('input_number.d2_freeze_start_temp') | float(3) %}
+        {{ temps | length > 0 and (temps | min) <= start_t and bat >= min_bat }}
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.d2_heater_safe_toggle
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "❄️ 떠호네 행보캠 · 동파 방지 보일러 가동"
+        message: >-
+          실내 최저 온도가 기준({{ states('input_number.d2_freeze_start_temp') | int }}°C) 이하로 내려가 D2 보일러를 자동 가동했습니다.
+        data:
+          clickAction: "daeguri://climate"
+
+- id: campink_d2_freeze_guard_off
+  alias: "동파 방지 · D2 보일러 자동 정지"
+  description: "실내 최저 온도가 정지 목표 온도에 도달하거나 배터리가 하한 미만이면 D2 보일러 자동 정지"
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/5"
+    - trigger: state
+      entity_id:
+        - sensor.0xa4c138f838529f5d_temperature
+        - sensor.0xa4c13846133920c5_temperature
+        - sensor.dabat_total_battery
+  conditions:
+    - condition: state
+      entity_id: input_boolean.d2_freeze_guard
+      state: "on"
+    - condition: state
+      entity_id: binary_sensor.kaempingka_espar_d2_monitor_heater_heating
+      state: "on"
+    - condition: state
+      entity_id: timer.d2_heater_lock
+      state: "idle"
+    - condition: template
+      value_template: >-
+        {% set bat = states('sensor.dabat_total_battery') | float(100) %}
+        {% set min_bat = states('input_number.d2_freeze_min_battery') | float(30) %}
+        {% set t1 = states('sensor.0xa4c138f838529f5d_temperature') %}
+        {% set t2 = states('sensor.0xa4c13846133920c5_temperature') %}
+        {% set temps = [t1 | float(-99), t2 | float(-99)] | reject('equalto', -99) | list %}
+        {% set stop_t = states('input_number.d2_freeze_stop_temp') | float(12) %}
+        {{ (temps | length > 0 and (temps | min) >= stop_t) or bat <= (min_bat - 5) }}
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.d2_heater_safe_toggle
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "🔥 떠호네 행보캠 · 동파 방지 보일러 정지"
+        message: >-
+          목표 온도({{ states('input_number.d2_freeze_stop_temp') | int }}°C) 도달 또는 배터리 보호 조건으로 D2 보일러를 자동 정지했습니다.
+        data:
+          clickAction: "daeguri://climate"
+
+- id: campink_d2_heating_on_alert
+  alias: "D2 보일러 가동 시작 알림"
+  description: "D2 보일러가 실제 가동(난방) 상태가 되면 폴드8로 푸시 알림 전송"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.kaempingka_espar_d2_monitor_heater_heating
+      from: "off"
+      to: "on"
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "🔥 떠호네 행보캠 · 보일러 가동 시작"
+        message: >-
+          {% set target = states('sensor.kaempingka_espar_d2_monitor_target_temperature') %}
+          {% set living = states('sensor.0xa4c138f838529f5d_temperature') %}
+          {% set freeze = is_state('input_boolean.d2_freeze_guard', 'on') %}
+          D2 보일러 가동이 시작되었습니다.
+          {%- if target not in ('unknown', 'unavailable', '') %} 목표 {{ target }}°C{% endif %}
+          {%- if living not in ('unknown', 'unavailable', '') %} · 거실 {{ living }}°C{% endif %}
+          {%- if freeze %} (동파 방지 자동화 켜짐){% endif %}
+        data:
+          clickAction: "daeguri://climate"
+
+- id: campink_d2_heating_off_alert
+  alias: "D2 보일러 정지 알림"
+  description: "D2 보일러 가동이 정지되면 폴드8로 푸시 알림 전송"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.kaempingka_espar_d2_monitor_heater_heating
+      from: "on"
+      to: "off"
+  actions:
+    - action: notify.mobile_app_poldeu8
+      data:
+        title: "⏹️ 떠호네 행보캠 · 보일러 정지"
+        message: >-
+          {% set living = states('sensor.0xa4c138f838529f5d_temperature') %}
+          {% set freeze = is_state('input_boolean.d2_freeze_guard', 'on') %}
+          D2 보일러 가동이 정지되었습니다.
+          {%- if living not in ('unknown', 'unavailable', '') %} 현재 거실 {{ living }}°C{% endif %}
+          {%- if freeze %} (동파 방지 자동화 켜짐){% endif %}
+        data:
+          clickAction: "daeguri://climate"
