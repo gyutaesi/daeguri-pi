@@ -6,6 +6,7 @@ cd "$SCRIPT_DIR"
 
 PROFILE="preview"
 NO_WAIT=""
+LOCAL_BUILD=0
 SKIP_INSTALL=0
 DRY_RUN=0
 
@@ -13,6 +14,9 @@ for arg in "$@"; do
   case "$arg" in
     --no-wait)
       NO_WAIT="--no-wait"
+      ;;
+    --local)
+      LOCAL_BUILD=1
       ;;
     --production)
       PROFILE="production"
@@ -24,7 +28,7 @@ for arg in "$@"; do
       DRY_RUN=1
       ;;
     -h|--help)
-      echo "사용법: ./deploy-patch.sh [--no-wait] [--production] [--skip-install] [--dry-run]"
+      echo "사용법: ./deploy-patch.sh [--local] [--no-wait] [--production] [--skip-install] [--dry-run]"
       exit 0
       ;;
     *)
@@ -73,13 +77,26 @@ console.log(`${curVer} (${curCode}) -> ${nextVer} (${nextCode})`);
 echo "   버전 변경: $NEW_VERSION_INFO"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  echo "==> [DRY RUN] 빌드 명령: eas build -p android --profile $PROFILE --non-interactive $NO_WAIT"
+  if [ "$LOCAL_BUILD" -eq 1 ]; then
+    echo "==> [DRY RUN] 빌드 명령: eas build -p android --profile $PROFILE --local --non-interactive"
+  else
+    echo "==> [DRY RUN] 빌드 명령: eas build -p android --profile $PROFILE --non-interactive $NO_WAIT"
+  fi
   exit 0
 fi
 
-echo "==> 5. EAS Android APK 빌드 시작 (profile: $PROFILE)"
-if [ -n "$NO_WAIT" ]; then
-  eas build -p android --profile "$PROFILE" --non-interactive --no-wait
+if [ "$LOCAL_BUILD" -eq 1 ]; then
+  export JAVA_HOME="${JAVA_HOME:-$HOME/.local/jdk-17}"
+  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+  export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
+  export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+  echo "==> 5. EAS Android APK 로컬 빌드 시작 (profile: $PROFILE)"
+  eas build -p android --profile "$PROFILE" --local --non-interactive
 else
-  eas build -p android --profile "$PROFILE" --non-interactive
+  echo "==> 5. EAS Android APK 빌드 시작 (profile: $PROFILE)"
+  if [ -n "$NO_WAIT" ]; then
+    eas build -p android --profile "$PROFILE" --non-interactive --no-wait
+  else
+    eas build -p android --profile "$PROFILE" --non-interactive
+  fi
 fi

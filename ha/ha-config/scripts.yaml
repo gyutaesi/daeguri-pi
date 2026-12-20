@@ -117,3 +117,49 @@ cctv_send_snapshot:
         clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
         priority: "high"
         channel: "critical"
+
+cctv_person_clip_and_notify:
+  alias: "CCTV 사람 감지 스냅샷 + 10초 영상 녹화 및 데구리 푸시"
+  icon: mdi:cctv
+  mode: single
+  sequence:
+    - variables:
+        ts: "{{ now().strftime('%Y-%m-%d_%H%M%S') }}"
+    - action: camera.snapshot
+      target:
+        entity_id: camera.kaempingka_live_view
+      data:
+        filename: "/config/www/cctv/{{ ts }}.jpg"
+      continue_on_error: true
+    - action: shell_command.prune_cctv_snapshots
+      continue_on_error: true
+    - action: camera.record
+      target:
+        entity_id: camera.kaempingka_live_view
+      data:
+        filename: "/config/www/cctv/{{ ts }}.mp4"
+        duration: 8
+        lookback: 2
+      continue_on_error: true
+    - action: shell_command.prune_cctv_clips
+      continue_on_error: true
+    - action: rest_command.daeguri_push
+      data:
+        title: "🚨 떠호네 행보캠 · CCTV 사람 감지"
+        message: "{{ now().strftime('%m/%d %H:%M:%S') }} 사람 감지됨 · 스냅샷 및 10초 영상 저장 완료 (탭하여 영상 보기)"
+        clickAction: "daeguri://security?media=/local/cctv/{{ ts }}.mp4"
+        priority: "high"
+        channel: "critical"
+
+fold8_test_push:
+  alias: "데구리 텍스트 테스트 푸시"
+  icon: mdi:bell-ring
+  mode: single
+  sequence:
+    - action: rest_command.daeguri_push
+      data:
+        title: "🔔 떠호네 행보캠 · 푸시 테스트"
+        message: "{{ now().strftime('%m/%d %H:%M:%S') }} 데구리 OS 푸시가 정상 수신되었습니다."
+        clickAction: "daeguri://home"
+        priority: "high"
+        channel: "default"

@@ -9,6 +9,7 @@ homeassistant:
 
 shell_command:
   prune_cctv_snapshots: "ls -1t /config/www/cctv/*.jpg 2>/dev/null | tail -n +31 | xargs -r rm -f"
+  prune_cctv_clips: "ls -1t /config/www/cctv/*.mp4 2>/dev/null | tail -n +21 | xargs -r rm -f"
 
 # SD카드 쓰기량 최소화 (최근 5일만 보관, 30초 간격 일괄 저장)
 recorder:
@@ -197,3 +198,10 @@ template:
           {% else %}
             {{ this.state }}
           {% endif %}
+
+# Cloudflare Tunnel(로컬 리버스 프록시) 신뢰 설정
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 127.0.0.1
+    - ::1

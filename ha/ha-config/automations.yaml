@@ -90,6 +90,25 @@
         message: "{{ trigger.to_state.name }} 잔량이 {{ trigger.to_state.state }}% 입니다. 건전지를 교체해 주세요."
         clickAction: "daeguri://system"
 
+- id: campink_cctv_person_snapshot_alert
+  alias: "CCTV 사람 감지 스냅샷 푸시 (방범 모드)"
+  description: "CCTV 방범 모드가 켜져 있을 때 Tapo C310에 사람이 감지되면 스냅샷 저장 후 데구리 푸시 알림 전송 (1분 쿨다운)"
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.kaempingka_c310_person_detection
+      from: "off"
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.cctv_guard_mode
+      state: "on"
+  actions:
+    - action: script.cctv_person_clip_and_notify
+    - delay:
+        minutes: 1
+
 - id: campink_d2_freeze_guard_on
   alias: "동파 방지 · D2 보일러 자동 가동"
   description: "실내 최저 온도가 설정 시작 온도 이하로 내려가면 안전 조건 확인 후 D2 보일러 자동 가동"
