@@ -5,6 +5,7 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -12,9 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import * as Notifications from 'expo-notifications';
 import { CampinkProvider, useCampink } from './src/context/CampinkContext';
-import { extractClickAction } from './src/services/pushNotifications';
+import { subscribeNotificationResponses } from './src/services/pushNotifications';
 import { TopBar } from './src/components/TopBar';
 import { VehicleHero } from './src/components/VehicleHero';
 import { QuickControlsRow } from './src/components/QuickControlsRow';
@@ -28,6 +28,7 @@ import { SettingsModal } from './src/components/SettingsModal';
 import { AppSettingsModal } from './src/components/AppSettingsModal';
 import { NotificationCenterModal } from './src/components/NotificationCenterModal';
 import { HeroPhotosModal } from './src/components/HeroPhotosModal';
+import { ConfirmDialog } from './src/components/ui/ConfirmDialog';
 import { COLORS, FOLD_BREAKPOINT, RADIUS, SPACING } from './src/theme/tokens';
 import { PreviewMode } from './src/types/ha';
 import { AlertSection } from './src/types/alerts';
@@ -35,7 +36,7 @@ import { AlertSection } from './src/types/alerts';
 const DashboardScreen: React.FC = () => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { toast, appPrefs, scrollLocked, runControllerSync } = useCampink();
+  const { toast, appPrefs, scrollLocked, runControllerSync, confirmDialog, dismissConfirmDialog } = useCampink();
   const [refreshing, setRefreshing] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
   const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
@@ -104,17 +105,7 @@ const DashboardScreen: React.FC = () => {
   // Open target section when the user taps a Daeguri OS push notification
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    Notifications.getLastNotificationResponseAsync()
-      .then((response) => {
-        const action = extractClickAction(response);
-        if (action) handleDeepLink(action);
-      })
-      .catch(() => {});
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const action = extractClickAction(response);
-      if (action) handleDeepLink(action);
-    });
-    return () => sub.remove();
+    return subscribeNotificationResponses(handleDeepLink);
   }, [handleDeepLink]);
 
   // Support Android OS back gesture/button when inside a folded detail screen
@@ -180,22 +171,27 @@ const DashboardScreen: React.FC = () => {
     }
   }, [refreshing, runControllerSync]);
 
-  const makeRefreshControl = () => (
+  const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
+  const topSafeInset =
+    Platform.OS === 'android'
+      ? Math.max(insets.top, RNStatusBar.currentHeight ?? 0)
+      : insets.top;
+
+  const makeRefreshControl = (offset = 0) => (
     <RefreshControl
       refreshing={refreshing}
       onRefresh={handleRefresh}
       tintColor={COLORS.textSecondary}
       colors={[COLORS.ok]}
       progressBackgroundColor={COLORS.surface}
+      progressViewOffset={offset}
     />
   );
 
-  const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
-
   return (
     <SafeAreaView
-      style={styles.safeArea}
-      edges={isFullBleedFoldedHome ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}
+      style={[styles.safeArea, !isFullBleedFoldedHome && { paddingTop: topSafeInset }]}
+      edges={['left', 'right', 'bottom']}
     >
       <StatusBar style="light" />
 
@@ -281,7 +277,7 @@ const DashboardScreen: React.FC = () => {
           ]}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!scrollLocked}
-          refreshControl={makeRefreshControl()}
+          refreshControl={makeRefreshControl(isFullBleedFoldedHome ? topSafeInset : 0)}
         >
           <View
             style={[
@@ -299,7 +295,7 @@ const DashboardScreen: React.FC = () => {
               <View style={styles.homeColumn}>
                 <VehicleHero
                   isUnfolded={false}
-                  topInset={isFullBleedFoldedHome ? insets.top : 0}
+                  topInset={isFullBleedFoldedHome ? topSafeInset : 0}
                   onOpenSettings={() => setAppSettingsOpen(true)}
                   onOpenNotifications={() => setNotificationsOpen(true)}
                   onOpenConnection={openConnectionSettings}
@@ -340,6 +336,17 @@ const DashboardScreen: React.FC = () => {
         visible={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
         onOpenSection={handleOpenAlertSection}
+      />
+      <ConfirmDialog
+        visible={confirmDialog !== null}
+        title={confirmDialog?.title ?? ''}
+        message={confirmDialog?.message ?? ''}
+        icon={confirmDialog?.icon}
+        tone={confirmDialog?.tone}
+        confirmLabel={confirmDialog?.confirmLabel}
+        cancelLabel={confirmDialog?.cancelLabel}
+        onCancel={dismissConfirmDialog}
+        onConfirm={() => confirmDialog?.onConfirm()}
       />
       <QuickControlsModal visible={quickEditorOpen} onClose={() => setQuickEditorOpen(false)} />
       <HeroPhotosModal visible={heroPhotosOpen} onClose={() => setHeroPhotosOpen(false)} />

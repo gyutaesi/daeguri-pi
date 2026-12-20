@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { createInitialDemoEntities, recalcDemoPower } from '../data/demoState';
 import { callHaService, CctvMediaItem, fetchHaStates, HaWebSocketClient } from '../services/haClient';
@@ -62,12 +62,24 @@ export interface LowBatteryAlert {
   pct: number;
 }
 
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  icon?: 'fire' | 'trash-can-outline' | 'alert-circle-outline';
+  tone?: 'default' | 'warn' | 'danger';
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm: () => void;
+}
+
 interface CampinkContextValue {
   settings: HaSettings;
   status: ConnectionStatus;
   errorMessage: string | null;
   entities: EntityMap;
   toast: string | null;
+  confirmDialog: ConfirmDialogRequest | null;
+  dismissConfirmDialog: () => void;
   d2LockRemainingSec: number;
   quickActionIds: string[];
   allQuickActions: QuickActionItem[];
@@ -152,6 +164,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [entities, setEntities] = useState<EntityMap>(() => recalcDemoPower(createInitialDemoEntities()));
   const [toast, setToast] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogRequest | null>(null);
   const [d2LockRemainingSec, setD2LockRemainingSec] = useState(0);
   const [alerts, setAlerts] = useState<AppAlert[]>([]);
   const [alertsLoaded, setAlertsLoaded] = useState(false);
@@ -895,6 +908,10 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [cfAccess, entities, isDemo, settings.haUrl, settings.token, showToast]);
 
+  const dismissConfirmDialog = useCallback(() => {
+    setConfirmDialog(null);
+  }, []);
+
   const triggerD2SafeToggle = useCallback(async () => {
     if (d2LockRemainingSec > 0) {
       showToast(`보일러 5분 보호 잠금 중 (${Math.floor(d2LockRemainingSec / 60)}:${String(d2LockRemainingSec % 60).padStart(2, '0')})`);
@@ -902,27 +919,20 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const isHeating = entities[ENTITIES.d2Heating]?.state === 'on';
-    const title = isHeating ? 'D2 보일러 정지' : 'D2 보일러 가동';
-    const message = isHeating
-      ? '보일러를 끌까요? 쿨다운 후 정지하며 5분간 보호 잠금이 걸립니다.'
-      : '보일러를 켤까요? 실행 후 5분간 보호 잠금이 걸립니다.';
-
-    if (Platform.OS === 'web') {
-      const ok = typeof window !== 'undefined' ? window.confirm(`${title}\n\n${message}`) : true;
-      if (ok) await executeD2SafeToggle();
-      return;
-    }
-
-    Alert.alert(title, message, [
-      { text: '취소', style: 'cancel' },
-      {
-        text: isHeating ? '끄기' : '켜기',
-        style: isHeating ? 'destructive' : 'default',
-        onPress: () => {
-          void executeD2SafeToggle();
-        },
+    setConfirmDialog({
+      title: isHeating ? 'D2 보일러 정지' : 'D2 보일러 가동',
+      message: isHeating
+        ? '보일러를 끌까요?\n쿨다운 후 정지하며 5분간 보호 잠금이 걸립니다.'
+        : '보일러를 켤까요?\n실행 후 5분간 보호 잠금이 걸립니다.',
+      icon: 'fire',
+      tone: isHeating ? 'danger' : 'warn',
+      confirmLabel: isHeating ? '끄기' : '켜기',
+      cancelLabel: '취소',
+      onConfirm: () => {
+        setConfirmDialog(null);
+        void executeD2SafeToggle();
       },
-    ]);
+    });
   }, [d2LockRemainingSec, entities, executeD2SafeToggle, showToast]);
 
   const triggerCctvClip = useCallback(async () => {
@@ -1324,6 +1334,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       errorMessage,
       entities,
       toast,
+      confirmDialog,
+      dismissConfirmDialog,
       d2LockRemainingSec,
       quickActionIds,
       allQuickActions,
@@ -1374,6 +1386,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       errorMessage,
       entities,
       toast,
+      confirmDialog,
+      dismissConfirmDialog,
       d2LockRemainingSec,
       quickActionIds,
       allQuickActions,

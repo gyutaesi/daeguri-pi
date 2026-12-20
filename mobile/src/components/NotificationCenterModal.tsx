@@ -1,14 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Pressable } from './ui/Pressable';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
@@ -79,17 +78,11 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     sendDemoTestPush,
   } = useCampink();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   const handleClearAll = () => {
     if (alerts.length === 0) return;
-    if (Platform.OS === 'web') {
-      clearAlerts();
-      return;
-    }
-    Alert.alert('알림함 비우기', '저장된 모든 알림을 삭제할까요?', [
-      { text: '취소', style: 'cancel' },
-      { text: '삭제', style: 'destructive', onPress: clearAlerts },
-    ]);
+    setClearConfirmOpen(true);
   };
 
   const shownAlerts = useMemo(() => {
@@ -259,6 +252,21 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           )}
         </View>
       </View>
+
+      <ConfirmDialog
+        visible={clearConfirmOpen}
+        title="알림함 비우기"
+        message="저장된 모든 알림 기록을 삭제할까요?"
+        icon="trash-can-outline"
+        tone="danger"
+        cancelLabel="취소"
+        confirmLabel="모두 삭제"
+        onCancel={() => setClearConfirmOpen(false)}
+        onConfirm={() => {
+          setClearConfirmOpen(false);
+          clearAlerts();
+        }}
+      />
     </Modal>
   );
 };
