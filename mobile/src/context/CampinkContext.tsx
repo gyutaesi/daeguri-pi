@@ -61,6 +61,8 @@ interface CampinkContextValue {
   errorMessage: string | null;
   entities: EntityMap;
   toast: string | null;
+  syncingController: boolean;
+  refreshingHa: boolean;
   d2LockRemainingSec: number;
   quickActionIds: string[];
   allQuickActions: QuickActionItem[];
@@ -81,6 +83,8 @@ interface CampinkContextValue {
   triggerCctvClip: () => Promise<void>;
   runBmsRefresh: () => Promise<void>;
   runLocationSync: () => Promise<void>;
+  syncControllerState: () => Promise<void>;
+  refreshHaStates: () => Promise<void>;
   fetchCctvMedia: () => Promise<CctvMediaItem[]>;
   runScenario: (scenarioId: string) => Promise<void>;
   upsertScenario: (scenario: ScenarioItem) => Promise<void>;
@@ -120,6 +124,14 @@ function parseTimerRemainingSeconds(entity?: HaEntityState): number {
   return 0;
 }
 
+function describeHaError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : '';
+  if (/\b(401|403)\b/.test(raw)) return '인증 실패 (HA 토큰·Cloudflare 확인)';
+  if (/\b404\b/.test(raw)) return '동기화 버튼을 찾을 수 없습니다';
+  if (/abort|timeout|network|failed to fetch/i.test(raw)) return '시간 초과 (네트워크 확인)';
+  return raw.trim() ? raw.trim().slice(0, 48) : 'HA 연결을 확인해 주세요';
+}
+
 export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [settings, setSettings] = useState<HaSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -130,6 +142,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [entities, setEntities] = useState<EntityMap>(() => recalcDemoPower(createInitialDemoEntities()));
   const [toast, setToast] = useState<string | null>(null);
+  const [syncingController, setSyncingController] = useState(false);
+  const [refreshingHa, setRefreshingHa] = useState(false);
   const [d2LockRemainingSec, setD2LockRemainingSec] = useState(0);
   const [alerts, setAlerts] = useState<AppAlert[]>([]);
   const [alertsLoaded, setAlertsLoaded] = useState(false);
@@ -139,6 +153,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const prevEntitiesRef = useRef<EntityMap | null>(null);
   const lastAlertKeyRef = useRef<Record<string, number>>({});
   const locationSyncBusyRef = useRef(false);
+  const syncControllerBusyRef = useRef(false);
+  const refreshHaBusyRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -216,6 +232,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (settings.demoMode || !settings.token.trim()) {
       prevEntitiesRef.current = null;
       lastAlertKeyRef.current = {};
+      // Connection switch mirrors external settings into demo mode immediately.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setStatus('demo');
       setErrorMessage(null);
       setEntities(recalcDemoPower(createInitialDemoEntities()));
@@ -457,6 +475,74 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }),
     [settings.cfAccessClientId, settings.cfAccessClientSecret]
   );
+
+  const refreshHaStates = useCallback(async () => {
+    if (refreshHaBusyRef.current) return;
+    refreshHaBusyRef.current = true;
+    setRefreshingHa(true);
+    try {
+      if (!isDemo) {
+        const map = await fetchHaStates(settings.haUrl, settings.token, cfAccess);
+        if (Object.keys(map).length > 0) {
+          setEntities(map);
+        }
+        wsRef.current?.refreshStates();
+      }
+      showToast(isDemo ? '데모 상태 새로고침 완료' : 'HA 상태 새로고침 완료');
+    } catch (err) {
+      showToast(`새로고침 실패 · ${describeHaError(err)}`);
+    } finally {
+      refreshHaBusyRef.current = false;
+      setRefreshingHa(false);
+    }
+  }, [cfAccess, isDemo, settings.haUrl, settings.token, showToast]);
+
+  const syncControllerState = useCallback(async () => {
+    if (syncControllerBusyRef.current) return;
+    syncControllerBusyRef.current = true;
+    setSyncingController(true);
+    try {
+      if (isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        showToast('캠핑크 컨트롤러 상태 동기화 완료 (데모)');
+        return;
+      }
+
+      await callHaService(
+        settings.haUrl,
+        settings.token,
+        'button',
+        'press',
+        { entity_id: ENTITIES.controllerSyncButton },
+        cfAccess
+      );
+
+      // campink-bridge handles the press asynchronously: it polls the controller
+      // over /Request and publishes MQTT states. Give it a moment, then reload HA.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const map = await fetchHaStates(settings.haUrl, settings.token, cfAccess);
+      if (Object.keys(map).length > 0) {
+        setEntities(map);
+      }
+      wsRef.current?.refreshStates();
+      showToast('캠핑크 컨트롤러 상태 동기화 완료');
+
+      // A quiet follow-up catches slow controller replies/MQTT delivery without
+      // keeping the button busy or leaving the UI stale.
+      setTimeout(() => {
+        void fetchHaStates(settings.haUrl, settings.token, cfAccess)
+          .then((next) => {
+            if (Object.keys(next).length > 0) setEntities(next);
+          })
+          .catch(() => {});
+      }, 1800);
+    } catch (err) {
+      showToast(`동기화 실패 · ${describeHaError(err)}`);
+    } finally {
+      syncControllerBusyRef.current = false;
+      setSyncingController(false);
+    }
+  }, [cfAccess, isDemo, settings.haUrl, settings.token, showToast]);
 
   const setEntityState = useCallback(
     async (entityId: string, domain: 'light' | 'switch' | 'input_boolean', turnOn: boolean) => {
@@ -970,6 +1056,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       errorMessage,
       entities,
       toast,
+      syncingController,
+      refreshingHa,
       d2LockRemainingSec,
       quickActionIds,
       allQuickActions,
@@ -990,6 +1078,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       triggerCctvClip,
       runBmsRefresh,
       runLocationSync,
+      syncControllerState,
+      refreshHaStates,
       fetchCctvMedia,
       runScenario,
       upsertScenario,
@@ -1006,6 +1096,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       errorMessage,
       entities,
       toast,
+      syncingController,
+      refreshingHa,
       d2LockRemainingSec,
       quickActionIds,
       allQuickActions,
@@ -1026,6 +1118,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       triggerCctvClip,
       runBmsRefresh,
       runLocationSync,
+      syncControllerState,
+      refreshHaStates,
       fetchCctvMedia,
       runScenario,
       upsertScenario,

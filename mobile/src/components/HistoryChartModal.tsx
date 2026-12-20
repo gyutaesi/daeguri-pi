@@ -105,28 +105,14 @@ export const HistoryChartModal: React.FC<HistoryChartModalProps> = ({
   const activeSeries = seriesList.find((s) => s.key === activeKey) ?? seriesList[0];
   const activeSeriesKey = activeSeries?.key ?? '';
   const getEntityRef = useRef(getEntity);
-  getEntityRef.current = getEntity;
-  const activeSeriesRef = useRef(activeSeries);
-  activeSeriesRef.current = activeSeries;
+  useEffect(() => {
+    getEntityRef.current = getEntity;
+  }, [getEntity]);
 
   useEffect(() => {
-    if (visible && initialKey) {
-      setActiveKey(initialKey);
-    } else if (visible && seriesList[0] && !seriesList.some((s) => s.key === activeKey)) {
-      setActiveKey(seriesList[0].key);
-    }
-    if (visible) {
-      setSelectedIdx(null);
-      setHiddenIds({});
-    }
-  }, [visible, initialKey, seriesList, activeKey]);
-
-  useEffect(() => {
-    const series = activeSeriesRef.current;
+    const series = activeSeries;
     if (!visible || !series) return;
     let cancelled = false;
-    setSelectedIdx(null);
-    setHiddenIds({});
 
     const loadMetric = async (spec: HistoryMetricSpec): Promise<[string, HistoryPoint[]]> => {
       const isDemo = settings.demoMode || !settings.token.trim();
@@ -151,7 +137,11 @@ export const HistoryChartModal: React.FC<HistoryChartModalProps> = ({
     };
 
     const hasExisting = series.metrics.every((m) => (pointsMap[m.id]?.length ?? 0) > 0);
-    if (!hasExisting) setLoading(true);
+    if (!hasExisting) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) setLoading(true);
+      });
+    }
 
     Promise.all(series.metrics.map(loadMetric))
       .then((entries) => {
@@ -258,7 +248,17 @@ export const HistoryChartModal: React.FC<HistoryChartModalProps> = ({
   const scrubberX = firstVisibleCoords[Math.min(activeIdx, Math.max(0, firstVisibleCoords.length - 1))]?.x;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onShow={() => {
+        setActiveKey(initialKey || seriesList[0]?.key || '');
+        setSelectedIdx(null);
+        setHiddenIds({});
+      }}
+      onRequestClose={onClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>
@@ -284,7 +284,11 @@ export const HistoryChartModal: React.FC<HistoryChartModalProps> = ({
                 return (
                   <Pressable
                     key={s.key}
-                    onPress={() => setActiveKey(s.key)}
+                    onPress={() => {
+                      setActiveKey(s.key);
+                      setSelectedIdx(null);
+                      setHiddenIds({});
+                    }}
                     style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                   >
                     <Text style={[styles.segmentText, active && styles.segmentTextActive]}>

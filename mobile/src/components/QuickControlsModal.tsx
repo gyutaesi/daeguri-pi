@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from './ui/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -14,12 +14,6 @@ interface QuickControlsModalProps {
 export const QuickControlsModal: React.FC<QuickControlsModalProps> = ({ visible, onClose }) => {
   const { quickActionIds, allQuickActions, updateQuickActionIds } = useCampink();
   const [draftIds, setDraftIds] = useState<string[]>(quickActionIds);
-
-  useEffect(() => {
-    if (visible) {
-      setDraftIds(quickActionIds);
-    }
-  }, [visible, quickActionIds]);
 
   const itemById = (id: string): QuickActionItem | undefined =>
     allQuickActions.find((item) => item.id === id);
@@ -54,7 +48,13 @@ export const QuickControlsModal: React.FC<QuickControlsModalProps> = ({ visible,
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onShow={() => setDraftIds(quickActionIds)}
+      onRequestClose={onClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>

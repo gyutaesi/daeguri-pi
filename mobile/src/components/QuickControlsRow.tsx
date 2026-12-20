@@ -7,6 +7,7 @@ import { COLORS, SPACING } from '../theme/tokens';
 import { QuickActionItem } from '../types/ha';
 import { formatCountdown } from '../utils/format';
 import { getQuickActionVisual, orderQuickActions } from '../utils/quickActions';
+import { ControllerSyncButton } from './ControllerSyncButton';
 
 interface QuickControlsRowProps {
   onOpenEditor: () => void;
@@ -100,9 +101,13 @@ export const QuickControlsRow: React.FC<QuickControlsRowProps> = ({
     );
   };
 
-  if (isScrollable) {
-    return (
-      <View style={styles.wrap}>
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.headerRow}>
+        <Text style={styles.headerLabel}>퀵 제어</Text>
+        <ControllerSyncButton />
+      </View>
+      {isScrollable ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -110,13 +115,11 @@ export const QuickControlsRow: React.FC<QuickControlsRowProps> = ({
         >
           {items.map(renderButton)}
         </ScrollView>
-      </View>
-    );
-  }
-
-  return (
-    <View style={[styles.fixedRow, { paddingVertical: rowPaddingVertical }]}>
-      {items.map(renderButton)}
+      ) : (
+        <View style={[styles.fixedRow, { paddingVertical: rowPaddingVertical }]}>
+          {items.map(renderButton)}
+        </View>
+      )}
     </View>
   );
 };
@@ -126,21 +129,34 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.divider,
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.md,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  headerLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
   fixedRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: SPACING.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.divider,
+    gap: 10,
   },
   scrollRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: SPACING.md,
-    gap: 16,
+    gap: 18,
   },
   itemFixed: {
     alignItems: 'center',

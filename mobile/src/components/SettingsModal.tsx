@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   ScrollView,
@@ -30,16 +30,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ visible, onClose }
   const [showToken, setShowToken] = useState(false);
   const [showCfSecret, setShowCfSecret] = useState(false);
 
-  useEffect(() => {
-    if (visible) {
-      setHaUrl(settings.haUrl || DEFAULT_HA_URL);
-      setToken(settings.token);
-      setCfAccessClientId(settings.cfAccessClientId);
-      setCfAccessClientSecret(settings.cfAccessClientSecret);
-      setDemoMode(settings.demoMode);
-    }
-  }, [visible, settings]);
-
   const handleSave = async () => {
     const cleanUrl = haUrl.trim() || DEFAULT_HA_URL;
     const cleanToken = token.trim();
@@ -59,7 +49,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ visible, onClose }
   const normalizedUrl = normalizeBaseUrl(haUrl);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onShow={() => {
+        setHaUrl(settings.haUrl || DEFAULT_HA_URL);
+        setToken(settings.token);
+        setCfAccessClientId(settings.cfAccessClientId);
+        setCfAccessClientSecret(settings.cfAccessClientSecret);
+        setDemoMode(settings.demoMode);
+      }}
+      onRequestClose={onClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>

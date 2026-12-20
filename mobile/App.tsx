@@ -3,6 +3,7 @@ import {
   BackHandler,
   Linking,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -30,8 +31,8 @@ import { PreviewMode } from './src/types/ha';
 import { AlertSection } from './src/types/alerts';
 
 const DashboardScreen: React.FC = () => {
-  const { width, height } = useWindowDimensions();
-  const { toast, appPrefs } = useCampink();
+  const { width } = useWindowDimensions();
+  const { toast, appPrefs, refreshingHa, refreshHaStates } = useCampink();
   const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
   const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
   const [foldedDetail, setFoldedDetail] = useState<DetailSection | null>(null);
@@ -41,8 +42,6 @@ const DashboardScreen: React.FC = () => {
   const [quickEditorOpen, setQuickEditorOpen] = useState(false);
   const [vehicleActionsOpen, setVehicleActionsOpen] = useState(false);
   const [pendingMediaPath, setPendingMediaPath] = useState<string | null>(null);
-  const [leftViewportH, setLeftViewportH] = useState(0);
-  const [leftContentH, setLeftContentH] = useState(0);
 
   useEffect(() => {
     setSelectedSection(appPrefs.defaultSection);
@@ -55,10 +54,19 @@ const DashboardScreen: React.FC = () => {
       ? false
       : width >= FOLD_BREAKPOINT;
 
-  // Compact the unfolded left hub vertically when the viewport is short (e.g. Fold8 unfolded)
-  // so the whole home column fits without a slight vertical scroll.
-  const unfoldedDensity: 'normal' | 'compact' | 'dense' =
-    height <= 712 ? 'dense' : height < 850 ? 'compact' : 'normal';
+  // Keep generous home spacing (quick buttons, row margins) and let the unfolded
+  // hub scroll naturally when the viewport is a little shorter.
+  const refreshControl = () => (
+    <RefreshControl
+      refreshing={refreshingHa}
+      onRefresh={() => {
+        void refreshHaStates();
+      }}
+      tintColor={COLORS.textSecondary}
+      colors={[COLORS.active]}
+      progressBackgroundColor={COLORS.surfaceElevated}
+    />
+  );
 
   // Handle HA push notification deep links: daeguri://security?media=/local/cctv/...
   const handleDeepLink = useCallback(
@@ -110,9 +118,6 @@ const DashboardScreen: React.FC = () => {
   }, [isUnfolded, foldedDetail]);
 
   const isForcedFoldedOnWide = Platform.OS === 'web' && previewMode === 'folded' && width >= FOLD_BREAKPOINT;
-  // Never let a few pixels of native font-metric overflow create a tiny vertical scroll
-  // in the unfolded left hub. Only enable scrolling when content genuinely exceeds the viewport.
-  const allowLeftScroll = leftViewportH > 0 && leftContentH - leftViewportH > 12;
 
   const handleSelectSection = (section: DetailSection) => {
     setSelectedSection(section);
@@ -169,41 +174,26 @@ const DashboardScreen: React.FC = () => {
       {isUnfolded ? (
         <View style={styles.unfoldedOuter}>
           <View style={[styles.canvas, styles.canvasUnfolded, styles.twoColRow]}>
-            {/* Left Master Hub: Fixed in place */}
+            {/* Left Master Hub: scrolls slightly on shorter unfolded viewports */}
             <ScrollView
               style={styles.leftCol}
-              contentContainerStyle={[
-                styles.leftPaneScrollContent,
-                unfoldedDensity === 'compact' && styles.leftPaneScrollContentCompact,
-                unfoldedDensity === 'dense' && styles.leftPaneScrollContentDense,
-              ]}
+              contentContainerStyle={styles.leftPaneScrollContent}
               showsVerticalScrollIndicator={false}
-              scrollEnabled={allowLeftScroll}
-              bounces={false}
-              alwaysBounceVertical={false}
-              overScrollMode="never"
-              onLayout={(e) => setLeftViewportH(Math.round(e.nativeEvent.layout.height))}
-              onContentSizeChange={(_w, h) => setLeftContentH(Math.round(h))}
+              bounces
+              alwaysBounceVertical
+              refreshControl={refreshControl()}
             >
               <VehicleHero
-                density={unfoldedDensity}
                 onOpenSettings={() => setAppSettingsOpen(true)}
                 onOpenNotifications={() => setNotificationsOpen(true)}
                 onOpenConnection={openConnectionSettings}
                 onOpenActions={() => setVehicleActionsOpen(true)}
               />
               <View style={styles.leftControlGroup}>
-                <QuickControlsRow
-                  density={unfoldedDensity}
-                  onOpenEditor={() => setQuickEditorOpen(true)}
-                />
+                <QuickControlsRow onOpenEditor={() => setQuickEditorOpen(true)} />
                 <FlatMenuList
                   activeSection={selectedSection}
                   isUnfolded={true}
-                  density={unfoldedDensity}
-                  topMargin={
-                    unfoldedDensity === 'dense' ? 10 : unfoldedDensity === 'compact' ? 12 : 16
-                  }
                   onSelectSection={handleSelectSection}
                 />
               </View>
@@ -216,6 +206,9 @@ const DashboardScreen: React.FC = () => {
               style={styles.rightCol}
               contentContainerStyle={styles.paneScrollContent}
               showsVerticalScrollIndicator={false}
+              bounces
+              alwaysBounceVertical
+              refreshControl={refreshControl()}
             >
               {renderDetailPane(selectedSection)}
             </ScrollView>
@@ -226,6 +219,9 @@ const DashboardScreen: React.FC = () => {
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, styles.scrollContentFolded]}
           showsVerticalScrollIndicator={false}
+          bounces
+          alwaysBounceVertical
+          refreshControl={refreshControl()}
         >
           <View
             style={[
@@ -313,12 +309,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'space-between',
     paddingBottom: Platform.OS === 'web' ? 12 : 16,
-  },
-  leftPaneScrollContentCompact: {
-    paddingBottom: 8,
-  },
-  leftPaneScrollContentDense: {
-    paddingBottom: 0,
   },
   leftControlGroup: {
     width: '100%',

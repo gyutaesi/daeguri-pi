@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from './ui/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -47,13 +47,6 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   const [nameDraft, setNameDraft] = useState(appPrefs.vehicleName);
   const [plateDraft, setPlateDraft] = useState(appPrefs.licensePlate);
 
-  useEffect(() => {
-    if (visible) {
-      setNameDraft(appPrefs.vehicleName);
-      setPlateDraft(appPrefs.licensePlate);
-    }
-  }, [visible, appPrefs.vehicleName, appPrefs.licensePlate]);
-
   const commitTextFields = () => {
     const trimmedName = nameDraft.trim() || '데구리';
     const trimmedPlate = plateDraft.trim();
@@ -72,7 +65,16 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onShow={() => {
+        setNameDraft(appPrefs.vehicleName);
+        setPlateDraft(appPrefs.licensePlate);
+      }}
+      onRequestClose={handleClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={styles.sheet}>

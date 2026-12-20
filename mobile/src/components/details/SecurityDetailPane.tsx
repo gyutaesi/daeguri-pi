@@ -22,7 +22,6 @@ import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
 import { ENTITIES } from '../../types/ha';
 import { toInt } from '../../utils/format';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const DEMO_CAM_BG = require('../../../assets/daeguri-hero-on.jpg');
 
 const InlineVideoPlayer: React.FC<{ uri: string; headers?: Record<string, string> }> = ({
@@ -106,8 +105,14 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
   }, [fetchCctvMedia]);
 
   useEffect(() => {
-    loadMedia();
-  }, [loadMedia, status]);
+    let active = true;
+    void fetchCctvMedia().then((items) => {
+      if (active) setMediaList(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchCctvMedia, status]);
 
   // Open lightbox directly when launched via HA push deep-link (daeguri://security?media=/local/cctv/...)
   useEffect(() => {
@@ -119,14 +124,17 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
     const isVideo = /\.(mp4|mov)(\?|$)/i.test(resolvedUrl);
     const filename = initialMediaPath.split('/').pop() || 'CCTV 스냅샷';
 
-    setActiveMedia({
-      id: `deeplink_${Date.now()}`,
-      title: filename,
-      url: resolvedUrl,
-      isVideo,
-      timestampLabel: '푸시 알림 스냅샷',
-    });
-    onClearInitialMedia?.();
+    const timer = setTimeout(() => {
+      setActiveMedia({
+        id: `deeplink_${Date.now()}`,
+        title: filename,
+        url: resolvedUrl,
+        isVideo,
+        timestampLabel: '푸시 알림 스냅샷',
+      });
+      onClearInitialMedia?.();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [initialMediaPath, onClearInitialMedia, settings.haUrl]);
 
   const cameraEntity = getEntity(ENTITIES.cameraLive);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   ScrollView,
@@ -34,20 +34,6 @@ export const ScenarioEditorModal: React.FC<ScenarioEditorModalProps> = ({
   const [icon, setIcon] = useState(SCENARIO_ICON_OPTIONS[0]);
   const [actions, setActions] = useState<Record<string, ScenarioActionValue>>({});
 
-  useEffect(() => {
-    if (visible) {
-      if (editingScenario) {
-        setName(editingScenario.name);
-        setIcon(editingScenario.icon);
-        setActions({ ...editingScenario.actions });
-      } else {
-        setName('');
-        setIcon('tent');
-        setActions({});
-      }
-    }
-  }, [visible, editingScenario]);
-
   const setTargetAction = (entityId: string, val: 'ignore' | 'on' | 'off') => {
     setActions((prev) => {
       const next = { ...prev };
@@ -79,7 +65,23 @@ export const ScenarioEditorModal: React.FC<ScenarioEditorModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onShow={() => {
+        if (editingScenario) {
+          setName(editingScenario.name);
+          setIcon(editingScenario.icon);
+          setActions({ ...editingScenario.actions });
+        } else {
+          setName('');
+          setIcon('tent');
+          setActions({});
+        }
+      }}
+      onRequestClose={onClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>

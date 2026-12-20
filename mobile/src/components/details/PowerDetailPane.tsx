@@ -14,6 +14,7 @@ import {
 import { isScenarioMatched, toFloat, toInt } from '../../utils/format';
 import { ScenarioEditorModal } from '../ScenarioEditorModal';
 import { HistoryChartModal, HistorySeriesConfig } from '../HistoryChartModal';
+import { ControllerSyncButton } from '../ControllerSyncButton';
 
 const BATTERY_HISTORY_SERIES: HistorySeriesConfig[] = [
   {
@@ -187,13 +188,16 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           ) : (
             <Text style={styles.kicker}>전원 · 조명</Text>
           )}
-          <Pressable
-            onPress={() => setChartOpen(true)}
-            style={({ pressed }) => [styles.chartPill, pressed && styles.pressed]}
-          >
-            <MaterialCommunityIcons name="chart-line" size={14} color={COLORS.textSecondary} />
-            <Text style={styles.chartPillText}>24h 그래프</Text>
-          </Pressable>
+          <View style={styles.heroActions}>
+            <ControllerSyncButton />
+            <Pressable
+              onPress={() => setChartOpen(true)}
+              style={({ pressed }) => [styles.chartPill, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons name="chart-line" size={14} color={COLORS.textSecondary} />
+              <Text style={styles.chartPillText}>24h 그래프</Text>
+            </Pressable>
+          </View>
         </View>
         <View style={styles.heroRow}>
           <View style={styles.heroNumberRow}>
@@ -464,6 +468,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     minHeight: 28,
+  },
+  heroActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   chartPill: {
     flexDirection: 'row',
