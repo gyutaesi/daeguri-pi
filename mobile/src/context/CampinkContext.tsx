@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { createInitialDemoEntities, recalcDemoPower } from '../data/demoState';
 import { callHaService, CctvMediaItem, fetchHaStates, HaWebSocketClient } from '../services/haClient';
@@ -807,12 +807,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [cfAccess, entities, isDemo, settings.haUrl, settings.token, showToast]
   );
 
-  const triggerD2SafeToggle = useCallback(async () => {
-    if (d2LockRemainingSec > 0) {
-      showToast(`보일러 5분 보호 잠금 중 (${Math.floor(d2LockRemainingSec / 60)}:${String(d2LockRemainingSec % 60).padStart(2, '0')})`);
-      return;
-    }
-
+  const executeD2SafeToggle = useCallback(async () => {
     if (isDemo) {
       const isHeating = entities[ENTITIES.d2Heating]?.state === 'on';
       const nextHeating = !isHeating;
@@ -898,7 +893,37 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } catch (err) {
       showToast(err instanceof Error ? err.message : '보일러 안전 토글 실행 실패');
     }
-  }, [cfAccess, d2LockRemainingSec, entities, isDemo, settings.haUrl, settings.token, showToast]);
+  }, [cfAccess, entities, isDemo, settings.haUrl, settings.token, showToast]);
+
+  const triggerD2SafeToggle = useCallback(async () => {
+    if (d2LockRemainingSec > 0) {
+      showToast(`보일러 5분 보호 잠금 중 (${Math.floor(d2LockRemainingSec / 60)}:${String(d2LockRemainingSec % 60).padStart(2, '0')})`);
+      return;
+    }
+
+    const isHeating = entities[ENTITIES.d2Heating]?.state === 'on';
+    const title = isHeating ? 'D2 보일러 정지' : 'D2 보일러 가동';
+    const message = isHeating
+      ? '보일러를 끌까요? 쿨다운 후 정지하며 5분간 보호 잠금이 걸립니다.'
+      : '보일러를 켤까요? 실행 후 5분간 보호 잠금이 걸립니다.';
+
+    if (Platform.OS === 'web') {
+      const ok = typeof window !== 'undefined' ? window.confirm(`${title}\n\n${message}`) : true;
+      if (ok) await executeD2SafeToggle();
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: isHeating ? '끄기' : '켜기',
+        style: isHeating ? 'destructive' : 'default',
+        onPress: () => {
+          void executeD2SafeToggle();
+        },
+      },
+    ]);
+  }, [d2LockRemainingSec, entities, executeD2SafeToggle, showToast]);
 
   const triggerCctvClip = useCallback(async () => {
     if (isDemo) {
