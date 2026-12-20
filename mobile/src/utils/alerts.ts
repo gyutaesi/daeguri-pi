@@ -1,8 +1,10 @@
 import { AlertCandidate, AppAlert } from '../types/alerts';
-import { ENTITIES, EntityMap, SENSOR_BATTERIES } from '../types/ha';
+import { ENTITIES, EntityMap, resolveElectricRoomEntities, SENSOR_BATTERIES } from '../types/ha';
 
 export const BATTERY_LOW_PCT = 20;
 export const PI_TEMP_HIGH_C = 70;
+export const ELECTRIC_ROOM_TEMP_WARN_C = 35;
+export const ELECTRIC_ROOM_TEMP_HIGH_C = 40;
 export const CO_PPM_HIGH = 30;
 export const SENSOR_BATTERY_LOW_PCT = 15;
 
@@ -161,18 +163,22 @@ export function extractAlertsFromTransition(
     }
   }
 
-  // 5. D2 heating on/off (CAN monitor sleep/disconnect is expected, not an alert)
+  // 5. D2 heating on/off (ignore unknown/unavailable transitions from CAN monitor sleep)
   {
     const p = stateOf(prev, ENTITIES.d2Heating);
     const n = stateOf(next, ENTITIES.d2Heating);
-    if (p !== undefined && n !== undefined && p !== n) {
+    if (!isUnavailable(p) && !isUnavailable(n) && p !== n) {
+      const freezeOn = stateOf(next, ENTITIES.d2FreezeGuard) === 'on';
+      const freezeSuffix = freezeOn ? ' (동파 방지 자동화 켜짐)' : '';
       if (p !== 'on' && n === 'on') {
         const target = stateOf(next, ENTITIES.d2TargetTemp);
         push({
           key: 'd2_heating_on',
           severity: 'info',
-          title: 'D2 히터 가동 시작',
-          body: target ? `목표 온도 ${target}°C로 난방을 시작했습니다.` : '난방 가동이 시작되었습니다.',
+          title: '보일러 가동 시작',
+          body: target
+            ? `목표 온도 ${target}°C로 난방을 시작했습니다.${freezeSuffix}`
+            : `난방 가동이 시작되었습니다.${freezeSuffix}`,
           section: 'climate',
           entityId: ENTITIES.d2Heating,
         });
@@ -180,8 +186,8 @@ export function extractAlertsFromTransition(
         push({
           key: 'd2_heating_off',
           severity: 'info',
-          title: 'D2 히터 정지',
-          body: '난방 가동이 정지되었습니다. 쿨다운 상태를 확인하세요.',
+          title: '보일러 정지',
+          body: `난방 가동이 정지되었습니다. 쿨다운 상태를 확인하세요.${freezeSuffix}`,
           section: 'climate',
           entityId: ENTITIES.d2Heating,
         });
@@ -248,6 +254,34 @@ export function extractAlertsFromTransition(
           body: `현재 ${Math.round(n)}°C`,
           section: 'system',
           entityId: ENTITIES.piCpuTemp,
+        });
+      }
+    }
+  }
+
+  // 8b. Electrical room temperature overheat alert (>= 40°C)
+  {
+    const electricIds = resolveElectricRoomEntities(next);
+    const p = parseNum(stateOf(prev, electricIds.temp));
+    const n = parseNum(stateOf(next, electricIds.temp));
+    if (p !== null && n !== null) {
+      if (p < ELECTRIC_ROOM_TEMP_HIGH_C && n >= ELECTRIC_ROOM_TEMP_HIGH_C) {
+        push({
+          key: 'electric_room_temp_high',
+          severity: 'danger',
+          title: `전기실 온도 ${Math.round(n)}°C`,
+          body: `${ELECTRIC_ROOM_TEMP_HIGH_C}°C 이상 · 전기실 환기 및 배기팬을 확인하세요.`,
+          section: 'system',
+          entityId: electricIds.temp,
+        });
+      } else if (p >= ELECTRIC_ROOM_TEMP_HIGH_C && n < ELECTRIC_ROOM_TEMP_HIGH_C) {
+        push({
+          key: 'electric_room_temp_ok',
+          severity: 'ok',
+          title: '전기실 온도 정상화',
+          body: `현재 ${Math.round(n)}°C`,
+          section: 'system',
+          entityId: electricIds.temp,
         });
       }
     }

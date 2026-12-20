@@ -5,15 +5,18 @@ import { createInitialDemoEntities, recalcDemoPower } from '../data/demoState';
 import { callHaService, CctvMediaItem, fetchHaStates, HaWebSocketClient } from '../services/haClient';
 import {
   AppPreferences,
+  CustomHeroPhoto,
   DEFAULT_APP_PREFS,
   DEFAULT_SETTINGS,
   loadAlerts,
   loadAppPreferences,
+  loadCustomHeroPhotos,
   loadQuickActionIds,
   loadScenarios,
   loadSettings,
   saveAlerts,
   saveAppPreferences,
+  saveCustomHeroPhotos,
   saveQuickActionIds,
   saveScenarios,
   saveSettings,
@@ -34,6 +37,7 @@ import {
   HaSettings,
   QUICK_ACTION_CATALOG,
   QuickActionItem,
+  resolveElectricRoomEntities,
   SCENARIO_TARGETS,
   ScenarioItem,
   SENSOR_BATTERIES,
@@ -46,6 +50,8 @@ export interface CabinTempSummary {
   livingHumidity: number | null;
   bunkerTemp: number | null;
   bunkerHumidity: number | null;
+  electricRoomTemp: number | null;
+  electricRoomHumidity: number | null;
   d2RoomTemp: number | null;
 }
 
@@ -66,15 +72,20 @@ interface CampinkContextValue {
   allQuickActions: QuickActionItem[];
   scenarios: ScenarioItem[];
   appPrefs: AppPreferences;
+  customHeroPhotos: CustomHeroPhoto[];
   cabinTemps: CabinTempSummary;
   weatherEntity: HaEntityState | undefined;
   lowBatterySensors: LowBatteryAlert[];
   alerts: AppAlert[];
   unreadAlertCount: number;
+  scrollLocked: boolean;
+  setScrollLocked: (locked: boolean) => void;
   markAlertRead: (alertId: string) => void;
   markAllAlertsRead: () => void;
   getEntity: (entityId: string) => HaEntityState | undefined;
-  toggleEntity: (entityId: string, domain: 'light' | 'switch' | 'input_boolean') => Promise<void>;
+  toggleEntity: (entityId: string, domain: 'light' | 'switch' | 'input_boolean' | 'fan') => Promise<void>;
+  setLightBrightness: (entityId: string, brightnessPct: number) => Promise<void>;
+  setInputNumber: (entityId: string, value: number) => Promise<void>;
   setClimateMode: (hvacMode: string) => Promise<void>;
   setClimateTemp: (temp: number) => Promise<void>;
   triggerD2SafeToggle: () => Promise<void>;
@@ -82,6 +93,7 @@ interface CampinkContextValue {
   runBmsRefresh: () => Promise<void>;
   runLocationSync: () => Promise<void>;
   fetchCctvMedia: () => Promise<CctvMediaItem[]>;
+  fetchCameraStreamUrl: (entityId: string) => Promise<string | null>;
   runScenario: (scenarioId: string) => Promise<void>;
   upsertScenario: (scenario: ScenarioItem) => Promise<void>;
   deleteScenario: (scenarioId: string) => Promise<void>;
@@ -89,6 +101,10 @@ interface CampinkContextValue {
   updateSettings: (next: HaSettings) => Promise<void>;
   updateQuickActionIds: (nextIds: string[]) => Promise<void>;
   updateAppPrefs: (next: AppPreferences) => Promise<void>;
+  addCustomHeroPhotos: (photos: Omit<CustomHeroPhoto, 'id'>[]) => Promise<void>;
+  updateCustomHeroPhotoLabel: (id: string, label: string) => Promise<void>;
+  removeCustomHeroPhoto: (id: string) => Promise<void>;
+  reorderCustomHeroPhoto: (id: string, delta: -1 | 1) => Promise<void>;
   showToast: (message: string) => void;
 }
 
@@ -126,6 +142,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [scenarios, setScenarios] = useState<ScenarioItem[]>(DEFAULT_SCENARIOS);
   const [quickActionIds, setQuickActionIds] = useState<string[]>(DEFAULT_QUICK_ACTION_IDS);
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(DEFAULT_APP_PREFS);
+  const [customHeroPhotos, setCustomHeroPhotos] = useState<CustomHeroPhoto[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>('demo');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [entities, setEntities] = useState<EntityMap>(() => recalcDemoPower(createInitialDemoEntities()));
@@ -133,6 +150,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [d2LockRemainingSec, setD2LockRemainingSec] = useState(0);
   const [alerts, setAlerts] = useState<AppAlert[]>([]);
   const [alertsLoaded, setAlertsLoaded] = useState(false);
+  const [scrollLocked, setScrollLocked] = useState(false);
 
   const wsRef = useRef<HaWebSocketClient | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -150,14 +168,21 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadSettings(), loadScenarios(), loadAppPreferences(), loadAlerts()]).then(
-      async ([loadedSettings, loadedScenarios, loadedPrefs, loadedAlerts]) => {
+    Promise.all([
+      loadSettings(),
+      loadScenarios(),
+      loadAppPreferences(),
+      loadAlerts(),
+      loadCustomHeroPhotos(),
+    ]).then(
+      async ([loadedSettings, loadedScenarios, loadedPrefs, loadedAlerts, loadedPhotos]) => {
         const loadedQuick = await loadQuickActionIds(loadedScenarios);
         if (!active) return;
         setSettings(loadedSettings);
         setScenarios(loadedScenarios);
         setQuickActionIds(loadedQuick);
         setAppPrefs(loadedPrefs);
+        setCustomHeroPhotos(loadedPhotos);
         const isDemoInitial = loadedSettings.demoMode || !loadedSettings.token.trim();
         const initialAlerts =
           loadedAlerts === null
@@ -202,7 +227,12 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const newAlerts = fresh.map((c) => candidateToAlert(c, now));
     setAlerts((prevAlerts) => [...newAlerts, ...prevAlerts].slice(0, 50));
-  }, [entities, alertsLoaded]);
+
+    const boilerAlert = fresh.find((c) => c.key === 'd2_heating_on' || c.key === 'd2_heating_off');
+    if (boilerAlert) {
+      showToast(`${boilerAlert.title} · ${boilerAlert.body}`);
+    }
+  }, [entities, alertsLoaded, showToast]);
 
   // Connect or switch to demo mode whenever settings change
   useEffect(() => {
@@ -367,15 +397,19 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return [...QUICK_ACTION_CATALOG, ...scenarioActions];
   }, [scenarios]);
 
+  const electricRoomEntities = useMemo(() => resolveElectricRoomEntities(entities), [entities]);
+
   const cabinTemps = useMemo<CabinTempSummary>(() => {
     const livingTemp = parseOptionalNumber(entities[ENTITIES.livingTemp]?.state);
     const livingHumidity = parseOptionalNumber(entities[ENTITIES.livingHumidity]?.state);
     const bunkerTemp = parseOptionalNumber(entities[ENTITIES.bunkerTemp]?.state);
     const bunkerHumidity = parseOptionalNumber(entities[ENTITIES.bunkerHumidity]?.state);
+    const electricRoomTemp = parseOptionalNumber(entities[electricRoomEntities.temp]?.state);
+    const electricRoomHumidity = parseOptionalNumber(entities[electricRoomEntities.humidity]?.state);
     const d2RoomTemp = parseOptionalNumber(entities[ENTITIES.d2RoomTemp]?.state);
     const acCurrent = parseOptionalNumber(entities[ENTITIES.climateAc]?.attributes?.current_temperature);
 
-    // Average Living + Bunker sensors only (boiler sensor stays stale when off)
+    // Average Living + Bunker sensors only (boiler & electrical room excluded from cabin average)
     const primaryTemps = [livingTemp, bunkerTemp].filter((v): v is number => v !== null);
     let avgFloat: number;
     if (primaryTemps.length > 0) {
@@ -399,9 +433,11 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       livingHumidity: livingHumidity !== null ? Math.round(livingHumidity) : null,
       bunkerTemp: bunkerTemp !== null ? Math.round(bunkerTemp) : null,
       bunkerHumidity: bunkerHumidity !== null ? Math.round(bunkerHumidity) : null,
+      electricRoomTemp: electricRoomTemp !== null ? Math.round(electricRoomTemp) : null,
+      electricRoomHumidity: electricRoomHumidity !== null ? Math.round(electricRoomHumidity) : null,
       d2RoomTemp: d2RoomTemp !== null ? Math.round(d2RoomTemp) : null,
     };
-  }, [entities]);
+  }, [entities, electricRoomEntities]);
 
   const weatherEntity = useMemo(() => {
     if (entities[ENTITIES.weatherDefault]) return entities[ENTITIES.weatherDefault];
@@ -412,15 +448,27 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const lowBatterySensors = useMemo<LowBatteryAlert[]>(() => {
     const alerts: LowBatteryAlert[] = [];
     for (const item of SENSOR_BATTERIES) {
-      const val = parseOptionalNumber(entities[item.entityId]?.state);
+      const resolvedId =
+        item.entityId === ENTITIES.electricRoomBattery
+          ? electricRoomEntities.battery
+          : item.entityId;
+      const val = parseOptionalNumber(entities[resolvedId]?.state);
       if (val !== null && val <= 15) {
-        alerts.push({ entityId: item.entityId, label: item.label, pct: Math.round(val) });
+        alerts.push({ entityId: resolvedId, label: item.label, pct: Math.round(val) });
       }
     }
     return alerts;
-  }, [entities]);
+  }, [entities, electricRoomEntities]);
 
-  const getEntity = useCallback((entityId: string) => entities[entityId], [entities]);
+  const getEntity = useCallback(
+    (entityId: string) => {
+      if (entityId === ENTITIES.electricRoomTemp) return entities[electricRoomEntities.temp];
+      if (entityId === ENTITIES.electricRoomHumidity) return entities[electricRoomEntities.humidity];
+      if (entityId === ENTITIES.electricRoomBattery) return entities[electricRoomEntities.battery];
+      return entities[entityId];
+    },
+    [entities, electricRoomEntities]
+  );
 
   const markAlertRead = useCallback((alertId: string) => {
     setAlerts((prev) => {
@@ -459,19 +507,28 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const setEntityState = useCallback(
-    async (entityId: string, domain: 'light' | 'switch' | 'input_boolean', turnOn: boolean) => {
+    async (entityId: string, domain: 'light' | 'switch' | 'input_boolean' | 'fan', turnOn: boolean) => {
       const service = turnOn ? 'turn_on' : 'turn_off';
       if (isDemo) {
-        setEntities((prev) =>
-          recalcDemoPower({
+        const now = new Date().toISOString();
+        setEntities((prev) => {
+          const nextMap: EntityMap = {
             ...prev,
             [entityId]: {
               ...(prev[entityId] ?? { entity_id: entityId, attributes: {} }),
               state: turnOn ? 'on' : 'off',
-              last_updated: new Date().toISOString(),
+              last_updated: now,
             },
-          })
-        );
+          };
+          if (entityId === ENTITIES.switchInverter2k && !turnOn && prev[ENTITIES.climateAc]) {
+            nextMap[ENTITIES.climateAc] = {
+              ...prev[ENTITIES.climateAc],
+              state: 'off',
+              last_updated: now,
+            };
+          }
+          return recalcDemoPower(nextMap);
+        });
         return;
       }
       await callHaService(settings.haUrl, settings.token, domain, service, { entity_id: entityId }, cfAccess);
@@ -480,7 +537,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const toggleEntity = useCallback(
-    async (entityId: string, domain: 'light' | 'switch' | 'input_boolean') => {
+    async (entityId: string, domain: 'light' | 'switch' | 'input_boolean' | 'fan') => {
       const current = entities[entityId]?.state;
       const nextOn = current !== 'on';
       try {
@@ -492,8 +549,83 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [entities, setEntityState, showToast]
   );
 
+  const setLightBrightness = useCallback(
+    async (entityId: string, brightnessPct: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(brightnessPct)));
+      if (clamped <= 0) {
+        await setEntityState(entityId, 'light', false);
+        return;
+      }
+      if (isDemo) {
+        const brightness255 = Math.max(1, Math.round((clamped / 100) * 255));
+        setEntities((prev) =>
+          recalcDemoPower({
+            ...prev,
+            [entityId]: {
+              ...(prev[entityId] ?? { entity_id: entityId, attributes: {} }),
+              state: 'on',
+              attributes: {
+                ...(prev[entityId]?.attributes ?? {}),
+                brightness: brightness255,
+              },
+              last_updated: new Date().toISOString(),
+            },
+          })
+        );
+        return;
+      }
+      try {
+        await callHaService(
+          settings.haUrl,
+          settings.token,
+          'light',
+          'turn_on',
+          { entity_id: entityId, brightness_pct: clamped },
+          cfAccess
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '조명 밝기 조절 실패');
+      }
+    },
+    [cfAccess, isDemo, setEntityState, settings.haUrl, settings.token, showToast]
+  );
+
+  const setInputNumber = useCallback(
+    async (entityId: string, value: number) => {
+      if (isDemo) {
+        setEntities((prev) => ({
+          ...prev,
+          [entityId]: {
+            ...(prev[entityId] ?? { entity_id: entityId, attributes: {} }),
+            state: String(value),
+            last_updated: new Date().toISOString(),
+          },
+        }));
+        return;
+      }
+      try {
+        await callHaService(
+          settings.haUrl,
+          settings.token,
+          'input_number',
+          'set_value',
+          { entity_id: entityId, value },
+          cfAccess
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '설정값 변경 실패');
+      }
+    },
+    [cfAccess, isDemo, settings.haUrl, settings.token, showToast]
+  );
+
   const setClimateMode = useCallback(
     async (hvacMode: string) => {
+      const inverter2kOn = entities[ENTITIES.switchInverter2k]?.state === 'on';
+      if (hvacMode !== 'off' && !inverter2kOn) {
+        showToast('2K 인버터를 먼저 켜야 에어컨을 켤 수 있습니다.');
+        return;
+      }
       if (isDemo) {
         setEntities((prev) => {
           const cur = prev[ENTITIES.climateAc];
@@ -525,11 +657,16 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
         showToast(err instanceof Error ? err.message : '에어컨 모드 변경 실패');
       }
     },
-    [cfAccess, isDemo, settings.haUrl, settings.token, showToast]
+    [cfAccess, entities, isDemo, settings.haUrl, settings.token, showToast]
   );
 
   const setClimateTemp = useCallback(
     async (temp: number) => {
+      const inverter2kOn = entities[ENTITIES.switchInverter2k]?.state === 'on';
+      if (!inverter2kOn) {
+        showToast('2K 인버터를 먼저 켜야 에어컨을 제어할 수 있습니다.');
+        return;
+      }
       const clamped = Math.max(16, Math.min(30, Math.round(temp)));
       if (isDemo) {
         setEntities((prev) => {
@@ -567,7 +704,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
         showToast(err instanceof Error ? err.message : '에어컨 온도 설정 실패');
       }
     },
-    [cfAccess, isDemo, settings.haUrl, settings.token, showToast]
+    [cfAccess, entities, isDemo, settings.haUrl, settings.token, showToast]
   );
 
   const triggerD2SafeToggle = useCallback(async () => {
@@ -863,6 +1000,18 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [isDemo]);
 
+  const fetchCameraStreamUrl = useCallback(
+    async (entityId: string): Promise<string | null> => {
+      if (isDemo || !wsRef.current) return null;
+      try {
+        return await wsRef.current.fetchCameraStreamUrl(entityId);
+      } catch {
+        return null;
+      }
+    },
+    [isDemo]
+  );
+
   const runScenario = useCallback(
     async (scenarioId: string) => {
       const scenario = scenarios.find((s) => s.id === scenarioId);
@@ -963,6 +1112,63 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await saveAppPreferences(cleaned);
   }, []);
 
+  const addCustomHeroPhotos = useCallback(
+    async (photos: Omit<CustomHeroPhoto, 'id'>[]) => {
+      if (photos.length === 0) return;
+      const now = Date.now();
+      const stamped: CustomHeroPhoto[] = photos.map((p, idx) => ({
+        id: `hero_custom_${now}_${idx}`,
+        uri: p.uri,
+        label: p.label.trim(),
+      }));
+      const next = [...customHeroPhotos, ...stamped].slice(0, 20);
+      setCustomHeroPhotos(next);
+      await saveCustomHeroPhotos(next);
+      showToast(`배경 사진 ${stamped.length}장이 추가되었습니다.`);
+    },
+    [customHeroPhotos, showToast]
+  );
+
+  const updateCustomHeroPhotoLabel = useCallback(
+    async (id: string, label: string) => {
+      const trimmed = label.trim().slice(0, 16);
+      const next = customHeroPhotos.map((p) => (p.id === id ? { ...p, label: trimmed } : p));
+      setCustomHeroPhotos(next);
+      await saveCustomHeroPhotos(next);
+      showToast(trimmed ? `사진 이름을 '${trimmed}'(으)로 변경했습니다.` : '사진 이름을 숨겼습니다.');
+    },
+    [customHeroPhotos, showToast]
+  );
+
+  const removeCustomHeroPhoto = useCallback(
+    async (id: string) => {
+      const next = customHeroPhotos.filter((p) => p.id !== id);
+      setCustomHeroPhotos(next);
+      await saveCustomHeroPhotos(next);
+      if (next.length === 0 && appPrefs.includeDefaultHeroScenes === false) {
+        const updated = { ...appPrefs, includeDefaultHeroScenes: true, heroSceneIndex: null };
+        setAppPrefs(updated);
+        await saveAppPreferences(updated);
+      }
+      showToast('배경 사진을 삭제했습니다.');
+    },
+    [appPrefs, customHeroPhotos, showToast]
+  );
+
+  const reorderCustomHeroPhoto = useCallback(
+    async (id: string, delta: -1 | 1) => {
+      const idx = customHeroPhotos.findIndex((p) => p.id === id);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= customHeroPhotos.length) return;
+      const next = [...customHeroPhotos];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      setCustomHeroPhotos(next);
+      await saveCustomHeroPhotos(next);
+    },
+    [customHeroPhotos]
+  );
+
   const value = useMemo<CampinkContextValue>(
     () => ({
       settings,
@@ -975,15 +1181,20 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       allQuickActions,
       scenarios,
       appPrefs,
+      customHeroPhotos,
       cabinTemps,
       weatherEntity,
       lowBatterySensors,
       alerts,
       unreadAlertCount,
+      scrollLocked,
+      setScrollLocked,
       markAlertRead,
       markAllAlertsRead,
       getEntity,
       toggleEntity,
+      setLightBrightness,
+      setInputNumber,
       setClimateMode,
       setClimateTemp,
       triggerD2SafeToggle,
@@ -991,6 +1202,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       runBmsRefresh,
       runLocationSync,
       fetchCctvMedia,
+      fetchCameraStreamUrl,
       runScenario,
       upsertScenario,
       deleteScenario,
@@ -998,6 +1210,10 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       updateSettings,
       updateQuickActionIds,
       updateAppPrefs,
+      addCustomHeroPhotos,
+      updateCustomHeroPhotoLabel,
+      removeCustomHeroPhoto,
+      reorderCustomHeroPhoto,
       showToast,
     }),
     [
@@ -1011,15 +1227,19 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       allQuickActions,
       scenarios,
       appPrefs,
+      customHeroPhotos,
       cabinTemps,
       weatherEntity,
       lowBatterySensors,
       alerts,
       unreadAlertCount,
+      scrollLocked,
       markAlertRead,
       markAllAlertsRead,
       getEntity,
       toggleEntity,
+      setLightBrightness,
+      setInputNumber,
       setClimateMode,
       setClimateTemp,
       triggerD2SafeToggle,
@@ -1027,6 +1247,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       runBmsRefresh,
       runLocationSync,
       fetchCctvMedia,
+      fetchCameraStreamUrl,
       runScenario,
       upsertScenario,
       deleteScenario,
@@ -1034,6 +1255,10 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       updateSettings,
       updateQuickActionIds,
       updateAppPrefs,
+      addCustomHeroPhotos,
+      updateCustomHeroPhotoLabel,
+      removeCustomHeroPhoto,
+      reorderCustomHeroPhoto,
       showToast,
     ]
   );

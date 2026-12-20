@@ -1,247 +1,383 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   Image,
+  ImageSourcePropType,
   PanResponder,
   Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Pressable } from './ui/Pressable';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { G, Polygon, Text as SvgText } from 'react-native-svg';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../context/CampinkContext';
+import { ThirdMetricPref } from '../services/storage';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
 import { ENTITIES } from '../types/ha';
 import { estimateBatteryRuntime, formatDurationKorean } from '../utils/energy';
-import { formatIsoTimeHHMM, toFloat, toInt } from '../utils/format';
+import { formatIsoTimeHHMM, getPrecipitationBadge, toFloat, toInt } from '../utils/format';
+import { BATTERY_HISTORY_SERIES, CLIMATE_HISTORY_SERIES } from '../utils/historySeries';
+import { HistoryChartModal } from './HistoryChartModal';
 
-const VEHICLE_HERO_OFF = require('../../assets/daeguri-hero-off.jpg');
-const VEHICLE_HERO_ON = require('../../assets/daeguri-hero-on.jpg');
+interface HeroScene {
+  id: string;
+  label: string;
+  source: ImageSourcePropType;
+}
+
+const HERO_SCENES: HeroScene[] = [
+  { id: 'spring', label: '봄 · 벚꽃', source: require('../../assets/hero-spring.jpg') },
+  { id: 'summer', label: '여름 · 바다', source: require('../../assets/hero-summer.jpg') },
+  { id: 'autumn', label: '가을 · 단풍', source: require('../../assets/hero-autumn.jpg') },
+  { id: 'winter', label: '겨울 · 설경', source: require('../../assets/hero-winter.jpg') },
+];
+
+const AUTO_ROTATE_INTERVAL_MS = 30000;
+
+function getInitialSceneIndex(weatherState?: string): number {
+  const w = (weatherState ?? '').toLowerCase();
+  if (w.includes('snow')) return 3; // winter
+  const month = new Date().getMonth() + 1;
+  if (month >= 3 && month <= 5) return 0; // spring
+  if (month >= 6 && month <= 8) return 1; // summer
+  if (month >= 9 && month <= 11) return 2; // autumn
+  return 3; // winter
+}
+
+const THIRD_METRIC_CYCLE: ThirdMetricPref[] = ['runtime', 'overnight', 'outdoor', 'sunset'];
 
 interface VehicleHeroProps {
   onOpenSettings: () => void;
   onOpenNotifications: () => void;
   onOpenConnection: () => void;
-  onOpenActions: () => void;
+  onOpenHeroPhotos?: () => void;
+  onOpenClimate?: () => void;
   density?: 'normal' | 'compact' | 'dense';
+  isUnfolded?: boolean;
+  topInset?: number;
 }
 
 export const VehicleHero: React.FC<VehicleHeroProps> = ({
   onOpenSettings,
   onOpenNotifications,
   onOpenConnection,
-  onOpenActions,
+  onOpenHeroPhotos,
+  onOpenClimate,
   density = 'normal',
+  isUnfolded = false,
+  topInset = 0,
 }) => {
-  const { getEntity, cabinTemps, weatherEntity, appPrefs, status, unreadAlertCount } = useCampink();
+  const { height: windowHeight } = useWindowDimensions();
+  const {
+    getEntity,
+    cabinTemps,
+    weatherEntity,
+    appPrefs,
+    customHeroPhotos,
+    updateAppPrefs,
+    status,
+    unreadAlertCount,
+    showToast,
+  } = useCampink();
+
+  const thirdMetricMode: ThirdMetricPref = appPrefs.thirdMetricMode ?? 'runtime';
+  const autoRotate = appPrefs.heroAutoRotate ?? true;
+
+  const allScenes = useMemo<HeroScene[]>(() => {
+    const customScenes: HeroScene[] = customHeroPhotos.map((p) => ({
+      id: p.id,
+      label: p.label,
+      source: { uri: p.uri },
+    }));
+    if (customScenes.length === 0) return HERO_SCENES;
+    if (appPrefs.includeDefaultHeroScenes === false) return customScenes;
+    return [...HERO_SCENES, ...customScenes];
+  }, [customHeroPhotos, appPrefs.includeDefaultHeroScenes]);
+
+  const [sceneIndex, setSceneIndex] = useState<number>(() =>
+    appPrefs.heroSceneIndex !== null && appPrefs.heroSceneIndex !== undefined
+      ? appPrefs.heroSceneIndex
+      : getInitialSceneIndex(weatherEntity?.state)
+  );
+  const [prevSceneIndex, setPrevSceneIndex] = useState<number | null>(null);
+  const [homeChart, setHomeChart] = useState<'battery' | 'climate' | null>(null);
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+
+  // Clamp scene index safely when custom photos are added or removed
+  useEffect(() => {
+    if (sceneIndex >= allScenes.length) {
+      setSceneIndex(0);
+      setPrevSceneIndex(null);
+    }
+  }, [allScenes.length, sceneIndex]);
+
+  // Sync saved pinned scene index when preferences load from AsyncStorage
+  useEffect(() => {
+    if (!autoRotate && appPrefs.heroSceneIndex !== null && appPrefs.heroSceneIndex !== undefined) {
+      setSceneIndex(Math.min(appPrefs.heroSceneIndex, Math.max(0, allScenes.length - 1)));
+    }
+  }, [autoRotate, appPrefs.heroSceneIndex, allScenes.length]);
+
+  const transitionToScene = useCallback(
+    (nextIdx: number, persistPin = false) => {
+      const len = Math.max(1, allScenes.length);
+      const normalized = ((nextIdx % len) + len) % len;
+      setSceneIndex((current) => {
+        if (current === normalized) return current;
+        setPrevSceneIndex(current < len ? current : null);
+        fadeAnim.setValue(0);
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 600,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start(() => {
+          setPrevSceneIndex(null);
+        });
+        return normalized;
+      });
+      if (persistPin) {
+        void updateAppPrefs({ ...appPrefs, heroSceneIndex: normalized });
+      }
+    },
+    [allScenes.length, appPrefs, fadeAnim, updateAppPrefs]
+  );
+
+  // Gentle 30s auto-rotation when enabled
+  useEffect(() => {
+    if (!autoRotate || allScenes.length <= 1) return;
+    const id = setInterval(() => {
+      transitionToScene(sceneIndex + 1, false);
+    }, AUTO_ROTATE_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [allScenes.length, autoRotate, sceneIndex, transitionToScene]);
+
+  const handleStepScene = useCallback(
+    (delta: 1 | -1) => {
+      transitionToScene(sceneIndex + delta, !autoRotate);
+      if (Platform.OS !== 'web') {
+        Haptics.selectionAsync().catch(() => {});
+      }
+    },
+    [autoRotate, sceneIndex, transitionToScene]
+  );
+
+  const handleToggleAutoRotate = useCallback(() => {
+    const next = !autoRotate;
+    const safeIdx = Math.min(sceneIndex, Math.max(0, allScenes.length - 1));
+    const sceneName = allScenes[safeIdx]?.label?.trim();
+    void updateAppPrefs({
+      ...appPrefs,
+      heroAutoRotate: next,
+      heroSceneIndex: next ? null : safeIdx,
+    });
+    showToast(
+      next
+        ? '배경 자동 전환 켜짐 (30초)'
+        : sceneName
+        ? `현재 배경(${sceneName}) 고정됨`
+        : '현재 배경 고정됨'
+    );
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+  }, [allScenes, appPrefs, autoRotate, sceneIndex, showToast, updateAppPrefs]);
+
+  const handleCycleThirdMetric = useCallback(() => {
+    const idx = THIRD_METRIC_CYCLE.indexOf(thirdMetricMode);
+    const next = THIRD_METRIC_CYCLE[(idx + 1) % THIRD_METRIC_CYCLE.length];
+    void updateAppPrefs({ ...appPrefs, thirdMetricMode: next });
+  }, [appPrefs, thirdMetricMode, updateAppPrefs]);
+
+  // Swipe left/right to cycle seasonal background (no tap lurch, no swipe-up modal)
+  const heroPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+        onPanResponderRelease: (_, g) => {
+          if (Math.abs(g.dx) > 36 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2) {
+            handleStepScene(g.dx < 0 ? 1 : -1);
+          }
+        },
+      }),
+    [handleStepScene]
+  );
 
   const batteryPct = Math.max(0, Math.min(100, toInt(getEntity(ENTITIES.batteryTotal)?.state, 85)));
   const powerW = toInt(getEntity(ENTITIES.powerTotal)?.state, 0);
   const currentA = toFloat(getEntity(ENTITIES.currentTotal)?.state, 0);
   const cabinTemp = cabinTemps.average;
   const outriggerExtended = getEntity(ENTITIES.doorContact)?.state === 'on';
+  const freezeGuardOn = getEntity(ENTITIES.d2FreezeGuard)?.state === 'on';
+  const freezeStartTemp = toInt(getEntity(ENTITIES.d2FreezeStartTemp)?.state, 3);
+  const freezeStopTemp = toInt(getEntity(ENTITIES.d2FreezeStopTemp)?.state, 12);
+  const freezeMinBat = toInt(getEntity(ENTITIES.d2FreezeMinBattery)?.state, 30);
+  const d2Heating = getEntity(ENTITIES.d2Heating)?.state === 'on';
 
-  const mainLightOn = getEntity(ENTITIES.lightMain)?.state === 'on';
-  const moodLightOn = getEntity(ENTITIES.lightMood)?.state === 'on';
-  const awningLightOn = getEntity(ENTITIES.lightAwning)?.state === 'on';
-
-  const targetGlow = mainLightOn || awningLightOn ? 1 : moodLightOn ? 0.55 : 0;
-  const [glowOpacity] = useState(() => new Animated.Value(targetGlow));
-  const [heroMotion] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    Animated.timing(glowOpacity, {
-      toValue: targetGlow,
-      duration: 420,
-      useNativeDriver: false,
-    }).start();
-  }, [targetGlow, glowOpacity]);
-
-  // Tap the hero image: a short "engine start" lurch + headlight glow.
-  // Swiping up on the hero opens the vehicle action sheet.
-  const handleHeroPress = useCallback(() => {
-    heroMotion.stopAnimation();
-    heroMotion.setValue(0);
-    Animated.sequence([
-      Animated.timing(heroMotion, {
-        toValue: 1,
-        duration: 110,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.spring(heroMotion, {
-        toValue: -0.4,
-        friction: 2.4,
-        tension: 120,
-        useNativeDriver: true,
-      }),
-      Animated.spring(heroMotion, {
-        toValue: 0,
-        friction: 3.4,
-        tension: 90,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    glowOpacity.stopAnimation();
-    Animated.sequence([
-      Animated.timing(glowOpacity, {
-        toValue: 1,
-        duration: 70,
-        useNativeDriver: false,
-      }),
-      Animated.timing(glowOpacity, {
-        toValue: targetGlow,
-        duration: 420,
-        useNativeDriver: false,
-      }),
-    ]).start();
-
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
-        // Haptics can be unavailable (low power mode, simulator).
-      });
-    }
-  }, [glowOpacity, heroMotion, targetGlow]);
-
-  const heroMotionStyle = {
-    transform: [
-      {
-        translateX: heroMotion.interpolate({
-          inputRange: [-1, 0, 1],
-          outputRange: [-16, 0, 14],
-        }),
-      },
-      {
-        translateY: heroMotion.interpolate({
-          inputRange: [-1, 0, 1],
-          outputRange: [2, 0, -3],
-        }),
-      },
-      {
-        rotate: heroMotion.interpolate({
-          inputRange: [-1, 0, 1],
-          outputRange: ['-1.8deg', '0deg', '1.4deg'],
-        }),
-      },
-      {
-        scale: heroMotion.interpolate({
-          inputRange: [-1, 0, 1],
-          outputRange: [0.992, 1, 1.03],
-        }),
-      },
-    ],
-  };
-
-  // Tap: engine-start lurch. Swipe up: open the vehicle action sheet.
-  // The hero owns its gestures so a swipe never scrolls the home column.
-  const heroPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderRelease: (_, gestureState) => {
-          const { dx, dy } = gestureState;
-          if (dy < -30 && Math.abs(dy) > Math.abs(dx) * 1.3) {
-            if (Platform.OS !== 'web') {
-              Haptics.selectionAsync().catch(() => {
-                // Haptics can be unavailable (low power mode, simulator).
-              });
-            }
-            onOpenActions();
-            return;
-          }
-          if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) {
-            handleHeroPress();
-          }
-        },
-      }),
-    [handleHeroPress, onOpenActions]
-  );
+  const freezeBadgeMeta = batteryPct < freezeMinBat
+    ? { color: COLORS.warn, text: `동파방지 · 배터리 보호` }
+    : d2Heating
+    ? { color: COLORS.heat, text: `동파방지 · 보일러 가동` }
+    : { color: COLORS.active, text: `동파방지 · ${freezeStartTemp}°→${freezeStopTemp}°` };
 
   const location = getEntity(ENTITIES.locationName)?.state || '경기도 화성시';
+  const shortLocation = location.split(' ').slice(-1)[0] || location;
   const outdoorTempRaw = weatherEntity?.attributes?.temperature as number | string | undefined;
   const outdoorTemp = outdoorTempRaw !== undefined ? toInt(outdoorTempRaw, 12) : null;
-  const sunset = formatIsoTimeHHMM(getEntity(ENTITIES.sunNextSetting)?.state);
+  const sunriseIso = getEntity(ENTITIES.sunNextRising)?.state;
+  const sunsetIso = getEntity(ENTITIES.sunNextSetting)?.state;
+  const sunrise = formatIsoTimeHHMM(sunriseIso);
+  const sunset = formatIsoTimeHHMM(sunsetIso);
+  const sunriseMs = sunriseIso ? new Date(sunriseIso).getTime() : Number.NaN;
+  const sunsetMs = sunsetIso ? new Date(sunsetIso).getTime() : Number.NaN;
+  const isNextSunrise =
+    Number.isFinite(sunriseMs) && (!Number.isFinite(sunsetMs) || sunriseMs < sunsetMs);
+  const precipBadge = getPrecipitationBadge(weatherEntity?.state);
 
   const pack1Charging = getEntity(ENTITIES.batteryPack1Charging)?.state === 'on';
   const pack2Charging = getEntity(ENTITIES.batteryPack2Charging)?.state === 'on';
   const isCharging = powerW > 5 || pack1Charging || pack2Charging;
-  const batteryColor = isCharging
-    ? COLORS.ok
-    : batteryPct <= 20
-    ? COLORS.danger
-    : batteryPct <= 35
-    ? COLORS.warn
-    : COLORS.ok;
 
   const powerSign = powerW > 0 ? '+' : '';
-  const ampSign = currentA > 0 ? '+' : '';
+  const remainingAh = Math.round((1200 * batteryPct) / 100).toLocaleString('ko-KR');
+  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA);
+
+  const nextSunSummary =
+    isNextSunrise && sunrise !== '—'
+      ? `일출 ${sunrise}`
+      : sunset !== '—'
+      ? `일몰 ${sunset}`
+      : sunrise !== '—'
+      ? `일출 ${sunrise}`
+      : null;
 
   const locationLine = [
     location,
     outdoorTemp !== null ? `야외 ${outdoorTemp}°` : null,
-    sunset !== '—' ? `일몰 ${sunset}` : null,
+    nextSunSummary,
   ]
     .filter(Boolean)
     .join(' · ');
 
-  const remainingAh = Math.round((1200 * batteryPct) / 100).toLocaleString('ko-KR');
+  const thirdMetric = useMemo(() => {
+    if (thirdMetricMode === 'overnight') {
+      const currentAh = (1200 * batteryPct) / 100;
+      if (powerW < -5) {
+        const drawAmps = Math.abs(currentA) > 0.2 ? Math.abs(currentA) : Math.abs(powerW) / 13.2;
+        const projected = Math.max(0, Math.round(((currentAh - drawAmps * 8) / 1200) * 100));
+        return {
+          label: '8시간 뒤',
+          value: `약 ${projected}%`,
+          sub: `현재 -${Math.abs(powerW)}W 기준`,
+          valueColor:
+            projected <= 20 ? COLORS.danger : projected <= 35 ? COLORS.warn : COLORS.textPrimary,
+        };
+      }
+      if (powerW > 5) {
+        const chargeAmps = Math.abs(currentA) > 0.2 ? Math.abs(currentA) : Math.abs(powerW) / 13.2;
+        const projected = Math.min(100, Math.round(((currentAh + chargeAmps * 8) / 1200) * 100));
+        return {
+          label: '8시간 뒤',
+          value: projected >= 100 ? '만충' : `약 ${projected}%`,
+          sub: `충전 +${Math.abs(powerW)}W 기준`,
+          valueColor: COLORS.ok,
+        };
+      }
+      return {
+        label: '8시간 뒤',
+        value: `${batteryPct}%`,
+        sub: '부하 없음 · 유지',
+        valueColor: COLORS.textPrimary,
+      };
+    }
+    if (thirdMetricMode === 'outdoor') {
+      return {
+        label: '야외 온도',
+        value: outdoorTemp !== null ? `${outdoorTemp}°` : '—',
+        sub: [precipBadge?.label ?? null, shortLocation, !precipBadge ? nextSunSummary : null]
+          .filter(Boolean)
+          .join(' · '),
+        valueColor: COLORS.textPrimary,
+      };
+    }
+    if (thirdMetricMode === 'sunset') {
+      if (isNextSunrise && sunrise !== '—') {
+        return {
+          label: '일출',
+          value: sunrise,
+          sub: sunset !== '—' ? `일몰 ${sunset}` : shortLocation,
+          valueColor: COLORS.textPrimary,
+        };
+      }
+      return {
+        label: '일몰',
+        value: sunset,
+        sub: sunrise !== '—' ? `일출 ${sunrise}` : shortLocation,
+        valueColor: COLORS.textPrimary,
+      };
+    }
 
-  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA);
-  const runtimeMeta = (() => {
     if (runtime.mode === 'full') {
       return {
-        color: COLORS.ok,
-        icon: 'check-circle-outline' as const,
-        text: '100% 만충 · 충전 완료',
+        label: '배터리 상태',
+        value: '만충',
+        sub: '100% · 충전 완료',
+        valueColor: COLORS.ok,
       };
     }
     if (runtime.mode === 'low') {
       return {
-        color: COLORS.danger,
-        icon: 'alert-outline' as const,
-        text: `잔량 ${batteryPct}% · 20% 이하 충전 필요`,
+        label: '충전 필요',
+        value: `${batteryPct}%`,
+        sub: '20% 이하 · 주의',
+        valueColor: COLORS.danger,
       };
     }
     if (runtime.mode === 'idle' || runtime.seconds === null) {
       return {
-        color: COLORS.textSecondary,
-        icon: 'clock-outline' as const,
-        text: '대기 중 · 부하 없음',
+        label: '사용 가능',
+        value: '대기',
+        sub: '부하 없음',
+        valueColor: COLORS.textPrimary,
       };
     }
     const duration = formatDurationKorean(runtime.seconds);
     if (runtime.mode === 'charging') {
       return {
-        color: COLORS.ok,
-        icon: 'battery-charging-outline' as const,
-        text: `완충까지 약 ${duration} · 추정`,
+        label: '완충까지',
+        value: duration,
+        sub: `충전 +${Math.abs(powerW)}W · 추정`,
+        valueColor: COLORS.ok,
       };
     }
-    const color =
-      runtime.seconds <= 3600 ? COLORS.danger : batteryPct <= 35 ? COLORS.warn : COLORS.textSecondary;
+    const valueColor =
+      runtime.seconds <= 3600 ? COLORS.danger : batteryPct <= 35 ? COLORS.warn : COLORS.textPrimary;
     return {
-      color,
-      icon: 'clock-outline' as const,
-      text: `20%까지 약 ${duration} · 추정`,
+      label: '사용 가능',
+      value: duration,
+      sub: '20% 기준 · 추정',
+      valueColor,
     };
-  })();
-
-  const statusLine = outriggerExtended
-    ? `⚠️ 아웃트리거 펼쳐짐 · 출발 전 확인`
-    : [
-        `실내 ${cabinTemp}°`,
-        cabinTemps.averageHumidity !== null ? `습도 ${cabinTemps.averageHumidity}%` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
+  }, [
+    batteryPct,
+    currentA,
+    isNextSunrise,
+    nextSunSummary,
+    outdoorTemp,
+    powerW,
+    precipBadge,
+    runtime,
+    shortLocation,
+    sunrise,
+    sunset,
+    thirdMetricMode,
+  ]);
 
   const statusMeta =
     status === 'connected'
@@ -252,205 +388,425 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
       ? { color: COLORS.danger, label: '오류' }
       : { color: COLORS.active, label: 'DEMO' };
 
-  const containerPaddingTop =
-    density === 'dense'
-      ? Platform.OS === 'web' ? 2 : 1
+  const safeSceneIndex = Math.min(sceneIndex, Math.max(0, allScenes.length - 1));
+  const currentScene = allScenes[safeSceneIndex] ?? HERO_SCENES[0];
+  const prevScene =
+    prevSceneIndex !== null && prevSceneIndex < allScenes.length ? allScenes[prevSceneIndex] : null;
+
+  const baseHeaderTop =
+    density === 'dense' ? 8 : density === 'compact' ? 10 : Platform.OS === 'web' ? 12 : 10;
+  const headerPaddingTop = topInset + baseHeaderTop;
+  const iconBtnSize = density === 'dense' ? 32 : 38;
+
+  const heroHeight = isUnfolded
+    ? density === 'dense'
+      ? 220
       : density === 'compact'
-      ? Platform.OS === 'web' ? 3 : 5
-      : Platform.OS === 'web' ? 6 : 10;
-  const headerGap = density === 'dense' ? 2 : density === 'compact' ? 4 : 6;
-  const headerMarginBottom = density === 'dense' ? 0 : density === 'compact' ? 6 : 10;
-  const iconBtnSize = density === 'dense' ? 30 : 34;
+      ? 258
+      : 300
+    : Math.round(Math.max(305, Math.min(390, windowHeight * 0.43))) + Math.round(topInset * 0.45);
+
+  const kpiPaddingV = density === 'dense' ? 10 : density === 'compact' ? 12 : 15;
+  const kpiValueSize = density === 'dense' ? 21 : density === 'compact' ? 24 : 27;
 
   return (
-    <View style={[styles.container, { paddingTop: containerPaddingTop }]}>
-      {/* Calm Tesla Header: Name + Compact Status Badge + Settings Gear */}
-      <View style={[styles.headerBlock, { gap: headerGap, marginBottom: headerMarginBottom }]}>
-        <View style={styles.titleRow}>
-          <View style={styles.nameStatusGroup}>
-            <Text style={styles.vehicleName}>{appPrefs.vehicleName || '데구리'}</Text>
-            <Pressable
-              onPress={onOpenConnection}
-              accessibilityLabel="Home Assistant 연결 설정"
-              style={({ pressed }) => [styles.statusChip, pressed && styles.pressed]}
-            >
-              <View style={[styles.statusDot, { backgroundColor: statusMeta.color }]} />
-              <Text style={styles.statusChipText}>{statusMeta.label}</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.headerActions}>
-            <Pressable
-              onPress={onOpenNotifications}
-              accessibilityLabel="알림함"
-              style={({ pressed }) => [
-                styles.settingsBtn,
-                { width: iconBtnSize, height: iconBtnSize, borderRadius: iconBtnSize / 2 },
-                pressed && styles.pressed,
-              ]}
-            >
-              <MaterialCommunityIcons name="bell-outline" size={20} color={COLORS.textSecondary} />
-              {unreadAlertCount > 0 && (
-                <View style={styles.bellBadge}>
-                  <Text style={styles.bellBadgeText}>
-                    {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-            <Pressable
-              onPress={onOpenSettings}
-              accessibilityLabel="앱 설정"
-              style={({ pressed }) => [
-                styles.settingsBtn,
-                { width: iconBtnSize, height: iconBtnSize, borderRadius: iconBtnSize / 2 },
-                pressed && styles.pressed,
-              ]}
-            >
-              <MaterialCommunityIcons name="cog-outline" size={20} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Tesla-style battery graphic with terminal nub & charging bolt */}
-        <View style={styles.batteryRow}>
-          <View style={styles.batteryIconWrap}>
-            <View style={[styles.batteryShell, isCharging && styles.batteryShellCharging]}>
-              <View
-                style={[
-                  styles.batteryFill,
-                  { width: `${batteryPct}%`, backgroundColor: batteryColor },
-                ]}
-              />
-            </View>
-            <View style={[styles.batteryNub, isCharging && { backgroundColor: COLORS.ok }]} />
-          </View>
-          {isCharging && (
-            <MaterialCommunityIcons name="lightning-bolt" size={14} color={COLORS.ok} />
-          )}
-          <Text style={[styles.batteryPct, isCharging && { color: COLORS.ok }]}>{batteryPct}%</Text>
-          <Text style={styles.batterySub}>
-            {isCharging ? `충전 중 (${remainingAh}Ah)` : `${remainingAh}Ah`} · {powerSign}
-            {powerW}W ({ampSign}
-            {currentA.toFixed(1)}A)
-          </Text>
-        </View>
-
-        <View style={styles.runtimeInline}>
-          <MaterialCommunityIcons
-            name={runtimeMeta.icon}
-            size={12}
-            color={runtimeMeta.color}
-          />
-          <Text style={[styles.runtimeText, { color: runtimeMeta.color }]} numberOfLines={1}>
-            {runtimeMeta.text}
-          </Text>
-        </View>
-
-        <View style={styles.subInfoRow}>
-          <Text style={[styles.statusSub, outriggerExtended && { color: COLORS.danger }]}>
-            {statusLine}
-          </Text>
-          {appPrefs.showWeatherOnHome && (
-            <Text style={styles.locationSub} numberOfLines={1}>
-              {locationLine}
-            </Text>
-          )}
-        </View>
-      </View>
-
-      {/* Clean, light-reactive 3/4 vehicle hero melting seamlessly into #161718 */}
+    <View style={styles.container}>
+      {/* Full-bleed Seasonal Hero Stage with Slim Overlaid Glass Header */}
       <View
-        style={styles.heroFrame}
-        {...heroPanResponder.panHandlers}
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel="차량 이미지"
-        accessibilityHint="탭하면 차량이 움직이고, 위로 밀면 차량 동작 시트가 열립니다"
-        onAccessibilityTap={handleHeroPress}
+        style={[
+          styles.heroStage,
+          isUnfolded && styles.heroStageUnfolded,
+          { height: heroHeight },
+        ]}
       >
-        <Animated.View style={[styles.heroMotion, heroMotionStyle]}>
-          <Image source={VEHICLE_HERO_OFF} style={styles.heroImage} resizeMode="contain" />
+        <View
+          style={StyleSheet.absoluteFill}
+          {...heroPanResponder.panHandlers}
+          accessible
+          accessibilityLabel={`차량 배경 ${currentScene.label}`}
+          accessibilityHint="좌우로 밀어 계절 배경을 바꿀 수 있습니다"
+        >
+          {prevScene && (
+            <Image source={prevScene.source} style={styles.heroImage} resizeMode="cover" />
+          )}
           <Animated.Image
-            source={VEHICLE_HERO_ON}
-            style={[styles.heroImageOverlay, { opacity: glowOpacity }]}
-            resizeMode="contain"
+            source={currentScene.source}
+            style={[styles.heroImage, prevScene ? { opacity: fadeAnim } : undefined]}
+            resizeMode="cover"
           />
+        </View>
 
-        {/* Dynamic Korean License Plate overlaid directly on the front bumper bracket */}
-        {Boolean(appPrefs.licensePlate) && (
-          <Svg
-            width="100%"
-            height="100%"
-            viewBox="0 0 1344 756"
-            style={styles.plateSvgOverlay}
-            pointerEvents="none"
-          >
-            {/* Outer white plate body */}
-            <Polygon
-              points="926,583 1005,568 1005,594 926,609"
-              fill="#E8ECEF"
-              stroke="#1A1C1E"
-              strokeWidth="1.5"
-            />
-            {/* Korean blue left KOR strip */}
-            <Polygon points="927,583.5 937,581.6 937,606.5 927,608.4" fill="#1E56C5" />
-            {/* Skewed plate number text */}
-            <G transform="translate(970.5, 591.5) skewY(-10.7)">
-              <SvgText
-                x="0"
-                y="0"
-                fill="#111316"
-                fontSize="13.2"
-                fontWeight="700"
-                textAnchor="middle"
-                letterSpacing="-0.4"
-              >
-                {appPrefs.licensePlate}
-              </SvgText>
-            </G>
-          </Svg>
-        )}
-        </Animated.View>
-
+        {/* Top & Bottom Atmospheric Scrims melting into COLORS.bg */}
         <LinearGradient
-          colors={[COLORS.bg, 'rgba(22,23,24,0.35)', 'transparent']}
-          locations={[0, 0.32, 1]}
-          style={styles.scrimTop}
+          colors={['rgba(14,16,18,0.78)', 'rgba(14,16,18,0.28)', 'transparent']}
+          locations={[0, 0.52, 1]}
+          style={[styles.scrimTop, { height: 120 + topInset }]}
           pointerEvents="none"
         />
         <LinearGradient
-          colors={['transparent', 'rgba(22,23,24,0.52)', COLORS.bg]}
+          colors={['transparent', 'rgba(14,16,18,0.52)', COLORS.bg]}
           locations={[0, 0.58, 1]}
           style={styles.scrimBottom}
           pointerEvents="none"
         />
-        <LinearGradient
-          colors={[COLORS.bg, 'transparent']}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={styles.scrimLeft}
-          pointerEvents="none"
-        />
-        <LinearGradient
-          colors={['transparent', COLORS.bg]}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={styles.scrimRight}
-          pointerEvents="none"
-        />
+
+        {/* Slim Overlaid Header Block (no duplicate battery/indoor temp rows) */}
+        <View
+          style={[
+            styles.headerOverlay,
+            {
+              paddingTop: headerPaddingTop,
+              paddingHorizontal: isUnfolded ? SPACING.md : SPACING.lg,
+            },
+          ]}
+        >
+          <View style={styles.titleRow}>
+            <View style={styles.nameStatusGroup}>
+              <Text style={[styles.vehicleName, density === 'dense' && styles.vehicleNameDense]}>
+                {appPrefs.vehicleName || '데구리'}
+              </Text>
+              {Boolean(appPrefs.licensePlate) && (
+                <View style={styles.plateBadge} accessibilityLabel={`차량 번호 ${appPrefs.licensePlate}`}>
+                  <View style={styles.plateKorBand}>
+                    <Text style={styles.plateKorText}>KOR</Text>
+                  </View>
+                  <View style={styles.plateBody}>
+                    <View style={styles.plateBolt} />
+                    <Text style={styles.plateText} numberOfLines={1}>
+                      {appPrefs.licensePlate}
+                    </Text>
+                    <View style={styles.plateBolt} />
+                  </View>
+                </View>
+              )}
+              <Pressable
+                onPress={onOpenConnection}
+                accessibilityLabel="Home Assistant 연결 설정"
+                style={({ pressed }) => [styles.statusChip, pressed && styles.pressed]}
+              >
+                <View style={[styles.statusDot, { backgroundColor: statusMeta.color }]} />
+                <Text style={styles.statusChipText}>{statusMeta.label}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={onOpenNotifications}
+                accessibilityLabel="알림함"
+                style={({ pressed }) => [
+                  styles.glassIconBtn,
+                  { width: iconBtnSize, height: iconBtnSize, borderRadius: iconBtnSize / 2 },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="bell-outline" size={20} color={COLORS.textPrimary} />
+                {unreadAlertCount > 0 && (
+                  <View style={styles.bellBadge}>
+                    <Text style={styles.bellBadgeText}>
+                      {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={onOpenSettings}
+                accessibilityLabel="앱 설정"
+                style={({ pressed }) => [
+                  styles.glassIconBtn,
+                  { width: iconBtnSize, height: iconBtnSize, borderRadius: iconBtnSize / 2 },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="cog-outline" size={20} color={COLORS.textPrimary} />
+              </Pressable>
+            </View>
+          </View>
+
+          {outriggerExtended ? (
+            <View style={styles.outriggerAlertPill}>
+              <MaterialCommunityIcons name="alert-outline" size={13} color={COLORS.danger} />
+              <Text style={styles.outriggerAlertText}>아웃트리거 펼쳐짐 · 출발 전 확인</Text>
+            </View>
+          ) : appPrefs.showWeatherOnHome ? (
+            <View style={styles.weatherRow}>
+              {precipBadge && (
+                <View
+                  style={[
+                    styles.weatherBadge,
+                    { backgroundColor: precipBadge.bg, borderColor: precipBadge.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={precipBadge.icon}
+                    size={12}
+                    color={precipBadge.color}
+                  />
+                  <Text style={[styles.weatherBadgeText, { color: precipBadge.color }]}>
+                    {precipBadge.label}
+                  </Text>
+                </View>
+              )}
+              <Text style={styles.locationSub} numberOfLines={1}>
+                {locationLine}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Bottom overlay bar: freeze protection pill (left) + scene controls (right) */}
+        <View
+          style={[
+            styles.heroBottomBar,
+            { paddingHorizontal: isUnfolded ? SPACING.md : SPACING.lg },
+          ]}
+          pointerEvents="box-none"
+        >
+          {freezeGuardOn ? (
+            <Pressable
+              onPress={onOpenClimate}
+              disabled={!onOpenClimate}
+              accessibilityRole="button"
+              accessibilityLabel={`${freezeBadgeMeta.text}, 탭하여 공조 설정 보기`}
+              style={({ pressed }) => [styles.freezeHeroPill, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons
+                name="snowflake-thermometer"
+                size={12}
+                color={freezeBadgeMeta.color}
+              />
+              <Text style={[styles.freezeHeroPillText, { color: freezeBadgeMeta.color }]} numberOfLines={1}>
+                {freezeBadgeMeta.text}
+              </Text>
+            </Pressable>
+          ) : (
+            <View />
+          )}
+
+          <View style={styles.sceneControlsRow}>
+            {onOpenHeroPhotos && (
+              <Pressable
+                onPress={onOpenHeroPhotos}
+                accessibilityRole="button"
+                accessibilityLabel="히어로 배경 사진 업로드 및 관리"
+                style={({ pressed }) => [styles.sceneUploadBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons
+                  name="image-plus"
+                  size={13}
+                  color={COLORS.textPrimary}
+                />
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => handleStepScene(1)}
+              onLongPress={handleToggleAutoRotate}
+              accessibilityRole="button"
+              accessibilityLabel={`현재 배경 ${currentScene.label || '사용자 사진'}, 탭하여 다음 배경, 길게 눌러 자동 전환 켜기/끄기`}
+              style={({ pressed }) => [styles.scenePill, pressed && styles.pressed]}
+            >
+              {allScenes.length <= 6 ? (
+                <View style={styles.sceneDots}>
+                  {allScenes.map((scene, idx) => (
+                    <View
+                      key={scene.id}
+                      style={[styles.sceneDot, idx === safeSceneIndex && styles.sceneDotActive]}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.sceneCountText}>
+                  {safeSceneIndex + 1}/{allScenes.length}
+                </Text>
+              )}
+              {currentScene.label.trim().length > 0 && (
+                <Text style={styles.sceneLabel} numberOfLines={1}>
+                  {currentScene.label}
+                </Text>
+              )}
+              <MaterialCommunityIcons
+                name={autoRotate ? 'autorenew' : 'pin-outline'}
+                size={11}
+                color={autoRotate ? COLORS.pillActiveBg : COLORS.textMuted}
+              />
+            </Pressable>
+          </View>
+        </View>
       </View>
+
+      {/* 3-Column Key Metric Strip */}
+      <View
+        style={[
+          styles.kpiStrip,
+          {
+            paddingVertical: kpiPaddingV,
+            paddingHorizontal: isUnfolded ? SPACING.xs : SPACING.md,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={() => setHomeChart('battery')}
+          accessibilityRole="button"
+          accessibilityLabel={`배터리 ${batteryPct}%, 탭하여 배터리 상세 그래프 보기`}
+          style={({ pressed }) => [styles.kpiCol, pressed && styles.pressed]}
+        >
+          <View style={styles.kpiLabelRow}>
+            <View style={styles.kpiSwapLabelWrap}>
+              <View style={styles.kpiInlineLabel}>
+                {isCharging && (
+                  <MaterialCommunityIcons name="lightning-bolt" size={12} color={COLORS.ok} />
+                )}
+                <Text style={[styles.kpiLabel, isCharging && { color: COLORS.ok, fontWeight: '600' }]}>
+                  {isCharging ? '충전 중' : '배터리'}
+                </Text>
+              </View>
+              <MaterialCommunityIcons
+                name="chart-line"
+                size={11}
+                color={COLORS.textMuted}
+                style={styles.kpiSwapIcon}
+              />
+            </View>
+          </View>
+          <Text
+            style={[
+              styles.kpiValue,
+              { fontSize: kpiValueSize },
+              isCharging && { color: COLORS.ok },
+              batteryPct <= 20 && !isCharging && { color: COLORS.danger },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {batteryPct}%
+          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            {remainingAh}Ah · {powerSign}
+            {powerW}W
+          </Text>
+        </Pressable>
+
+        <View style={styles.kpiDivider} />
+
+        <Pressable
+          onPress={() => setHomeChart('climate')}
+          accessibilityRole="button"
+          accessibilityLabel={`실내 온도 ${cabinTemp}도, 탭하여 실내 온습도 상세 그래프 보기`}
+          style={({ pressed }) => [styles.kpiCol, pressed && styles.pressed]}
+        >
+          <View style={styles.kpiLabelRow}>
+            <View style={styles.kpiSwapLabelWrap}>
+              <Text style={styles.kpiLabel}>실내 온도</Text>
+              <MaterialCommunityIcons
+                name="chart-line"
+                size={11}
+                color={COLORS.textMuted}
+                style={styles.kpiSwapIcon}
+              />
+            </View>
+          </View>
+          <Text
+            style={[styles.kpiValue, { fontSize: kpiValueSize }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {cabinTemp}°
+          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            {cabinTemps.averageHumidity !== null
+              ? `실내 · 습도 ${cabinTemps.averageHumidity}%`
+              : '실내 평균'}
+          </Text>
+        </Pressable>
+
+        <View style={styles.kpiDivider} />
+
+        <Pressable
+          onPress={handleCycleThirdMetric}
+          accessibilityRole="button"
+          accessibilityLabel={`${thirdMetric.label} ${thirdMetric.value}, 탭하여 표시 항목 전환`}
+          style={({ pressed }) => [styles.kpiCol, pressed && styles.pressed]}
+        >
+          <View style={styles.kpiLabelRow}>
+            <View style={styles.kpiSwapLabelWrap}>
+              <Text style={styles.kpiLabel}>{thirdMetric.label}</Text>
+              <MaterialCommunityIcons
+                name="swap-horizontal"
+                size={11}
+                color={COLORS.textMuted}
+                style={styles.kpiSwapIcon}
+              />
+            </View>
+          </View>
+          <Text
+            style={[
+              styles.kpiValue,
+              { fontSize: kpiValueSize, color: thirdMetric.valueColor },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {thirdMetric.value}
+          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            {thirdMetric.sub}
+          </Text>
+        </Pressable>
+      </View>
+
+      <HistoryChartModal
+        visible={homeChart !== null}
+        title={homeChart === 'climate' ? '실내 온습도 추이' : '배터리 추이'}
+        seriesList={homeChart === 'climate' ? CLIMATE_HISTORY_SERIES : BATTERY_HISTORY_SERIES}
+        onClose={() => setHomeChart(null)}
+      />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    paddingTop: Platform.OS === 'web' ? 6 : 10,
+    width: '100%',
   },
-  headerBlock: {
-    gap: 6,
-    marginBottom: 10,
+  heroStage: {
+    position: 'relative',
+    width: '100%',
+    backgroundColor: '#121316',
+    overflow: 'hidden',
+  },
+  heroStageUnfolded: {
+    borderRadius: RADIUS.lg,
+  },
+  heroImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  scrimTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
+  },
+  scrimBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 84,
+    zIndex: 1,
+  },
+  headerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
+    gap: 5,
   },
   titleRow: {
     flexDirection: 'row',
@@ -461,22 +817,74 @@ const styles = StyleSheet.create({
   nameStatusGroup: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
     flexShrink: 1,
+  },
+  plateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 22,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: '#F3F5F8',
+    borderWidth: 1,
+    borderColor: 'rgba(20, 24, 30, 0.72)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  plateKorBand: {
+    width: 15,
+    height: '100%',
+    backgroundColor: '#1E54B7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  plateKorText: {
+    color: '#FFFFFF',
+    fontSize: 5.5,
+    fontWeight: '800',
+    letterSpacing: 0.1,
+  },
+  plateBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 5,
+  },
+  plateBolt: {
+    width: 2.5,
+    height: 2.5,
+    borderRadius: 1.25,
+    backgroundColor: 'rgba(22, 26, 32, 0.35)',
+  },
+  plateText: {
+    color: '#16191E',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+    fontVariant: ['tabular-nums'],
   },
   vehicleName: {
     color: COLORS.textPrimary,
     fontSize: 28,
-    fontWeight: '400',
+    fontWeight: '600',
     letterSpacing: -0.6,
+  },
+  vehicleNameDense: {
+    fontSize: 24,
   },
   statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 6,
+    backgroundColor: COLORS.pillGlass,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
   statusDot: {
@@ -485,31 +893,30 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   statusChipText: {
-    color: COLORS.textSecondary,
+    color: COLORS.textPrimary,
     fontSize: 10,
     fontWeight: '600',
-    letterSpacing: 0.6,
-  },
-  settingsBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
+    letterSpacing: 0.7,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
+  glassIconBtn: {
+    backgroundColor: COLORS.pillGlass,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   bellBadge: {
     position: 'absolute',
     top: -3,
     right: -3,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
     paddingHorizontal: 4,
     backgroundColor: COLORS.danger,
     alignItems: 'center',
@@ -521,144 +928,192 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  pressed: {
-    opacity: 0.72,
-  },
-  subInfoRow: {
+  weatherRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: SPACING.sm,
-    marginTop: 1,
+    gap: 6,
+  },
+  weatherBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    flexShrink: 0,
+  },
+  weatherBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.1,
   },
   locationSub: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  batteryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  batteryIconWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  batteryShell: {
-    width: 34,
-    height: 15,
-    borderRadius: 4,
-    backgroundColor: COLORS.surfaceElevated,
-    padding: 2,
-    overflow: 'hidden',
-  },
-  batteryShellCharging: {
-    backgroundColor: COLORS.okSoft,
-  },
-  batteryNub: {
-    width: 2.5,
-    height: 7,
-    borderTopRightRadius: 2,
-    borderBottomRightRadius: 2,
-    backgroundColor: COLORS.textMuted,
-    marginLeft: 1.5,
-  },
-  batteryFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  batteryPct: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  batterySub: {
-    color: COLORS.textSecondary,
+    color: 'rgba(244,245,246,0.78)',
     fontSize: 12,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
-  runtimeInline: {
+  outriggerAlertPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  outriggerAlertText: {
+    color: COLORS.danger,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  heroBottomBar: {
+    position: 'absolute',
+    bottom: 10,
+    left: 0,
+    right: 0,
+    zIndex: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  freezeHeroPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    marginTop: 1,
-  },
-  runtimeText: {
+    backgroundColor: 'rgba(14, 16, 18, 0.72)',
+    borderWidth: 1,
+    borderColor: COLORS.activeBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
     flexShrink: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+  },
+  freezeHeroPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.1,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  sceneControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  sceneUploadBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(14, 16, 18, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scenePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(14, 16, 18, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    maxWidth: 200,
+  },
+  sceneCountText: {
+    color: COLORS.pillActiveBg,
+    fontSize: 9.5,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  statusSub: {
-    color: COLORS.textMuted,
-    fontSize: 12,
+  sceneDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sceneDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+  },
+  sceneDotActive: {
+    width: 10,
+    backgroundColor: COLORS.pillActiveBg,
+  },
+  sceneLabel: {
+    color: 'rgba(244, 245, 246, 0.85)',
+    fontSize: 10,
+    fontWeight: '600',
     letterSpacing: 0.2,
-    marginTop: 1,
   },
-  heroFrame: {
+  kpiStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  kpiCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    gap: 3,
+  },
+  kpiLabelRow: {
+    height: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  kpiSwapLabelWrap: {
     position: 'relative',
-    width: '100%',
-    aspectRatio: 16 / 9,
-    alignSelf: 'center',
-    overflow: 'hidden',
-    backgroundColor: COLORS.bg,
-    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroImage: {
-    width: '100%',
-    height: '100%',
+  kpiInlineLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
-  heroMotion: {
-    width: '100%',
-    height: '100%',
+  kpiLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '500',
+    letterSpacing: 0.1,
   },
-  heroImageOverlay: {
+  kpiSwapIcon: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
+    right: -14,
+    opacity: 0.65,
   },
-  plateSvgOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+  kpiValue: {
+    color: COLORS.textPrimary,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
   },
-  scrimTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 52,
+  kpiSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
-  scrimBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 70,
+  kpiDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 44,
+    backgroundColor: COLORS.divider,
   },
-  scrimLeft: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 38,
-  },
-  scrimRight: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    right: 0,
-    width: 38,
+  pressed: {
+    opacity: 0.72,
   },
 });

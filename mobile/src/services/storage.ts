@@ -15,22 +15,39 @@ const QUICK_ACTIONS_KEY = 'daeguri_quick_actions_v1';
 const APP_PREFS_KEY = 'daeguri_app_prefs_v1';
 const SCENARIOS_KEY = 'daeguri_scenarios_v1';
 const ALERTS_KEY = 'daeguri_alerts_v1';
+const HERO_PHOTOS_KEY = 'daeguri_custom_hero_photos_v1';
 const MAX_STORED_ALERTS = 50;
+const MAX_CUSTOM_HERO_PHOTOS = 20;
 
 export type DefaultSectionPref = 'climate' | 'power' | 'security' | 'system';
+export type ThirdMetricPref = 'runtime' | 'overnight' | 'outdoor' | 'sunset';
+
+export interface CustomHeroPhoto {
+  id: string;
+  uri: string;
+  label: string;
+}
 
 export interface AppPreferences {
   vehicleName: string;
   licensePlate: string;
   defaultSection: DefaultSectionPref;
   showWeatherOnHome: boolean;
+  thirdMetricMode: ThirdMetricPref;
+  heroAutoRotate: boolean;
+  heroSceneIndex: number | null;
+  includeDefaultHeroScenes: boolean;
 }
 
 export const DEFAULT_APP_PREFS: AppPreferences = {
   vehicleName: '데구리',
-  licensePlate: '',
+  licensePlate: '986수 3968',
   defaultSection: 'climate',
   showWeatherOnHome: true,
+  thirdMetricMode: 'runtime',
+  heroAutoRotate: true,
+  heroSceneIndex: null,
+  includeDefaultHeroScenes: true,
 };
 
 export const DEFAULT_SETTINGS: HaSettings = {
@@ -144,18 +161,36 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
   try {
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
     const validSections: DefaultSectionPref[] = ['climate', 'power', 'security', 'system'];
+    const validMetrics: ThirdMetricPref[] = ['runtime', 'overnight', 'outdoor', 'sunset'];
     return {
       vehicleName:
         typeof parsed.vehicleName === 'string' && parsed.vehicleName.trim()
           ? parsed.vehicleName.trim()
           : '데구리',
-      licensePlate: typeof parsed.licensePlate === 'string' ? parsed.licensePlate.trim() : '',
+      licensePlate:
+        typeof parsed.licensePlate === 'string' ? parsed.licensePlate.trim() : '986수 3968',
       defaultSection:
         parsed.defaultSection && validSections.includes(parsed.defaultSection)
           ? parsed.defaultSection
           : 'climate',
       showWeatherOnHome:
         typeof parsed.showWeatherOnHome === 'boolean' ? parsed.showWeatherOnHome : true,
+      thirdMetricMode:
+        parsed.thirdMetricMode && validMetrics.includes(parsed.thirdMetricMode)
+          ? parsed.thirdMetricMode
+          : 'runtime',
+      heroAutoRotate:
+        typeof parsed.heroAutoRotate === 'boolean' ? parsed.heroAutoRotate : true,
+      heroSceneIndex:
+        typeof parsed.heroSceneIndex === 'number' &&
+        Number.isInteger(parsed.heroSceneIndex) &&
+        parsed.heroSceneIndex >= 0
+          ? parsed.heroSceneIndex
+          : null,
+      includeDefaultHeroScenes:
+        typeof parsed.includeDefaultHeroScenes === 'boolean'
+          ? parsed.includeDefaultHeroScenes
+          : true,
     };
   } catch {
     return DEFAULT_APP_PREFS;
@@ -168,6 +203,31 @@ export async function saveAppPreferences(prefs: AppPreferences): Promise<void> {
     vehicleName: prefs.vehicleName.trim() || '데구리',
     licensePlate: prefs.licensePlate.trim(),
   }));
+}
+
+export async function loadCustomHeroPhotos(): Promise<CustomHeroPhoto[]> {
+  const raw = await readItem(HERO_PHOTOS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is CustomHeroPhoto =>
+          Boolean(item) &&
+          typeof item.id === 'string' &&
+          typeof item.uri === 'string' &&
+          item.uri.trim().length > 0 &&
+          typeof item.label === 'string'
+      )
+      .slice(0, MAX_CUSTOM_HERO_PHOTOS);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCustomHeroPhotos(photos: CustomHeroPhoto[]): Promise<void> {
+  await writeItem(HERO_PHOTOS_KEY, JSON.stringify(photos.slice(0, MAX_CUSTOM_HERO_PHOTOS)));
 }
 
 export async function loadAlerts(): Promise<AppAlert[] | null> {

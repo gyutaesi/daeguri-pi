@@ -87,7 +87,33 @@ export function buildCameraProxyUrl(
 export interface HistoryPoint {
   ts: number;
   label: string;
+  fullLabel?: string;
   value: number;
+}
+
+export function formatHistoryAxisLabel(ts: number, hours: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (hours <= 24) {
+    return `${hh}:${mm}`;
+  }
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}시`;
+}
+
+export function formatHistoryFullLabel(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (isToday) {
+    return `오늘 ${hh}:${mm}`;
+  }
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
 }
 
 function buildHaApiHeaders(token: string, cfAccess?: CfAccessCredentials): Record<string, string> {
@@ -139,7 +165,8 @@ export async function fetchHaEntityHistory(
   token: string,
   entityId: string,
   hours = 24,
-  cfAccess?: CfAccessCredentials
+  cfAccess?: CfAccessCredentials,
+  maxPoints = 96
 ): Promise<HistoryPoint[]> {
   const base = normalizeBaseUrl(haUrl);
   const startIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
@@ -159,26 +186,49 @@ export async function fetchHaEntityHistory(
       const v = parseFloat(item.state);
       const t = new Date(item.last_changed || item.last_updated || '').getTime();
       if (!Number.isFinite(v) || !Number.isFinite(t)) return null;
-      return { ts: t, value: v };
+      return { ts: t, value: Math.round(v * 100) / 100 };
     })
-    .filter((x): x is { ts: number; value: number } => x !== null);
+    .filter((x): x is { ts: number; value: number } => x !== null)
+    .sort((a, b) => a.ts - b.ts);
 
   if (numeric.length === 0) return [];
 
-  // Downsample cleanly to <= 24 points
-  const targetCount = Math.min(24, numeric.length);
-  const step = numeric.length / targetCount;
-  const sampled: HistoryPoint[] = [];
-  for (let i = 0; i < targetCount; i++) {
-    const item = numeric[Math.min(numeric.length - 1, Math.floor(i * step))];
-    const d = new Date(item.ts);
-    sampled.push({
-      ts: item.ts,
-      label: `${String(d.getHours()).padStart(2, '0')}시`,
-      value: Math.round(item.value * 10) / 10,
-    });
+  // Preserve spikes & valleys via min/max bucket downsampling when point count exceeds maxPoints
+  let selected: { ts: number; value: number }[];
+  if (numeric.length <= maxPoints) {
+    selected = numeric;
+  } else {
+    selected = [numeric[0]];
+    const inner = numeric.slice(1, -1);
+    const bucketCount = Math.max(1, Math.floor((maxPoints - 2) / 2));
+    const bucketSize = inner.length / bucketCount;
+    for (let b = 0; b < bucketCount; b++) {
+      const start = Math.floor(b * bucketSize);
+      const end = Math.min(inner.length, Math.floor((b + 1) * bucketSize));
+      if (start >= end) continue;
+      let minItem = inner[start];
+      let maxItem = inner[start];
+      for (let i = start + 1; i < end; i++) {
+        if (inner[i].value < minItem.value) minItem = inner[i];
+        if (inner[i].value > maxItem.value) maxItem = inner[i];
+      }
+      if (minItem === maxItem) {
+        selected.push(minItem);
+      } else if (minItem.ts <= maxItem.ts) {
+        selected.push(minItem, maxItem);
+      } else {
+        selected.push(maxItem, minItem);
+      }
+    }
+    selected.push(numeric[numeric.length - 1]);
   }
-  return sampled;
+
+  return selected.map((item) => ({
+    ts: item.ts,
+    label: formatHistoryAxisLabel(item.ts, hours),
+    fullLabel: formatHistoryFullLabel(item.ts),
+    value: item.value,
+  }));
 }
 
 export async function callHaService(
@@ -340,6 +390,19 @@ export class HaWebSocketClient {
       });
       this.send({ ...payload, id });
     });
+  }
+
+  async fetchCameraStreamUrl(entityId: string): Promise<string | null> {
+    const result = await this.request<{ url?: string }>({
+      type: 'camera/stream',
+      entity_id: entityId,
+      format: 'hls',
+    });
+    const rawUrl = typeof result?.url === 'string' ? result.url.trim() : '';
+    if (!rawUrl) return null;
+    if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+    const base = normalizeBaseUrl(this.haUrl);
+    return `${base}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
   }
 
   async browseCctvMedia(): Promise<CctvMediaItem[]> {

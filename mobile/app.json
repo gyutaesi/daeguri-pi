@@ -3,7 +3,7 @@
     "name": "데구리",
     "slug": "daeguri-campink",
     "scheme": "daeguri",
-    "version": "1.0.5",
+    "version": "1.0.7",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.daeguri.campink",
-      "versionCode": 5,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#161718",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -45,6 +45,31 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "캠핑카 위치와 날씨를 갱신하기 위해 현재 위치를 사용합니다."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "캠핑카 배경 사진을 앨범에서 선택하기 위해 사진 접근 권한이 필요합니다."
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "DaeguriStatus",
+              "label": "데구리 상태",
+              "description": "배터리·실내/전기실 온도 확인 및 무드등·방범 원터치 제어",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000,
+              "previewImage": "./assets/icon.png"
+            }
+          ]
         }
       ]
     ],

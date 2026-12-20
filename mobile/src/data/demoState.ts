@@ -108,24 +108,60 @@ export function createInitialDemoEntities(): EntityMap {
       attributes: { unit_of_measurement: '%', friendly_name: '벙커 습도' },
       last_updated: now,
     },
+    [ENTITIES.electricRoomTemp]: {
+      entity_id: ENTITIES.electricRoomTemp,
+      state: '26.4',
+      attributes: { unit_of_measurement: '°C', device_class: 'temperature', friendly_name: '전기실 온도' },
+      last_updated: now,
+    },
+    [ENTITIES.electricRoomHumidity]: {
+      entity_id: ENTITIES.electricRoomHumidity,
+      state: '42',
+      attributes: { unit_of_measurement: '%', device_class: 'humidity', friendly_name: '전기실 습도' },
+      last_updated: now,
+    },
+    [ENTITIES.electricRoomFan]: {
+      entity_id: ENTITIES.electricRoomFan,
+      state: 'off',
+      attributes: { friendly_name: '전기실 환기 팬', percentage: 0 },
+      last_updated: now,
+    },
+    [ENTITIES.electricRoomFanAuto]: {
+      entity_id: ENTITIES.electricRoomFanAuto,
+      state: 'on',
+      attributes: { friendly_name: '전기실 팬 자동 제어' },
+      last_updated: now,
+    },
+    [ENTITIES.electricRoomFanStartTemp]: {
+      entity_id: ENTITIES.electricRoomFanStartTemp,
+      state: '35',
+      attributes: { unit_of_measurement: '°C', min: 25, max: 45, step: 1 },
+      last_updated: now,
+    },
+    [ENTITIES.electricRoomFanStopTemp]: {
+      entity_id: ENTITIES.electricRoomFanStopTemp,
+      state: '30',
+      attributes: { unit_of_measurement: '°C', min: 20, max: 42, step: 1 },
+      last_updated: now,
+    },
 
     // Campink 8-channel controls
     [ENTITIES.lightMain]: {
       entity_id: ENTITIES.lightMain,
       state: 'on',
-      attributes: { friendly_name: '메인등' },
+      attributes: { friendly_name: '메인등', brightness: 204 },
       last_updated: now,
     },
     [ENTITIES.lightMood]: {
       entity_id: ENTITIES.lightMood,
       state: 'on',
-      attributes: { friendly_name: '무드등' },
+      attributes: { friendly_name: '무드등', brightness: 128 },
       last_updated: now,
     },
     [ENTITIES.lightAwning]: {
       entity_id: ENTITIES.lightAwning,
       state: 'off',
-      attributes: { friendly_name: '어닝등' },
+      attributes: { friendly_name: '어닝등', brightness: 255 },
       last_updated: now,
     },
     [ENTITIES.switchFridge]: {
@@ -351,10 +387,40 @@ export function createInitialDemoEntities(): EntityMap {
       attributes: { unit_of_measurement: '%' },
       last_updated: now,
     },
+    [ENTITIES.electricRoomBattery]: {
+      entity_id: ENTITIES.electricRoomBattery,
+      state: '95',
+      attributes: { unit_of_measurement: '%' },
+      last_updated: now,
+    },
     [ENTITIES.d2BotBattery]: {
       entity_id: ENTITIES.d2BotBattery,
       state: '81',
       attributes: { unit_of_measurement: '%' },
+      last_updated: now,
+    },
+    [ENTITIES.d2FreezeGuard]: {
+      entity_id: ENTITIES.d2FreezeGuard,
+      state: 'off',
+      attributes: { friendly_name: 'D2 보일러 동파 방지 자동화' },
+      last_updated: now,
+    },
+    [ENTITIES.d2FreezeStartTemp]: {
+      entity_id: ENTITIES.d2FreezeStartTemp,
+      state: '3',
+      attributes: { unit_of_measurement: '°C', min: -5, max: 10, step: 1 },
+      last_updated: now,
+    },
+    [ENTITIES.d2FreezeStopTemp]: {
+      entity_id: ENTITIES.d2FreezeStopTemp,
+      state: '12',
+      attributes: { unit_of_measurement: '°C', min: 5, max: 20, step: 1 },
+      last_updated: now,
+    },
+    [ENTITIES.d2FreezeMinBattery]: {
+      entity_id: ENTITIES.d2FreezeMinBattery,
+      state: '30',
+      attributes: { unit_of_measurement: '%', min: 20, max: 60, step: 5 },
       last_updated: now,
     },
   };

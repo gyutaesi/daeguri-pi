@@ -6,6 +6,7 @@ import { useCampink } from '../../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
 import { ENTITIES, SENSOR_BATTERIES } from '../../types/ha';
 import { formatIsoTimeHHMM, toInt, weatherLabel } from '../../utils/format';
+import { ToggleSwitch } from '../ToggleSwitch';
 
 interface SystemDetailPaneProps {
   onOpenSettings: () => void;
@@ -15,15 +16,61 @@ interface SystemDetailPaneProps {
 export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettings, onBack }) => {
   const {
     getEntity,
+    cabinTemps,
     settings,
     status,
     errorMessage,
     weatherEntity,
     lowBatterySensors,
     runLocationSync,
+    toggleEntity,
+    setInputNumber,
   } = useCampink();
 
   const piCpu = toInt(getEntity(ENTITIES.piCpuTemp)?.state, 46);
+  const electricTemp = cabinTemps.electricRoomTemp;
+  const electricHum = cabinTemps.electricRoomHumidity;
+  const electricColor =
+    electricTemp === null
+      ? COLORS.textMuted
+      : electricTemp >= 40
+      ? COLORS.danger
+      : electricTemp >= 35
+      ? COLORS.warn
+      : COLORS.ok;
+
+  // Electrical room ventilation fan & auto-cooling entities
+  const fanOn = getEntity(ENTITIES.electricRoomFan)?.state === 'on';
+  const fanAutoOn = getEntity(ENTITIES.electricRoomFanAuto)?.state === 'on';
+  const fanStartTemp = toInt(getEntity(ENTITIES.electricRoomFanStartTemp)?.state, 35);
+  const fanStopTemp = toInt(getEntity(ENTITIES.electricRoomFanStopTemp)?.state, 30);
+
+  const adjustFanStart = (delta: number) => {
+    const next = Math.max(25, Math.min(45, fanStartTemp + delta));
+    void setInputNumber(ENTITIES.electricRoomFanStartTemp, next);
+    if (fanStopTemp > next - 3) {
+      void setInputNumber(ENTITIES.electricRoomFanStopTemp, Math.max(20, next - 5));
+    }
+  };
+
+  const adjustFanStop = (delta: number) => {
+    const maxStop = Math.min(42, fanStartTemp - 3);
+    const next = Math.max(20, Math.min(maxStop, fanStopTemp + delta));
+    void setInputNumber(ENTITIES.electricRoomFanStopTemp, next);
+  };
+
+  const fanStatusMeta = fanOn
+    ? { color: COLORS.active, bg: COLORS.activeSoft, text: '환기 팬 가동 중' }
+    : !fanAutoOn
+    ? { color: COLORS.textMuted, bg: COLORS.surfaceElevated, text: '자동 제어 꺼짐' }
+    : electricTemp !== null && electricTemp >= fanStartTemp
+    ? { color: COLORS.warn, bg: COLORS.warnSoft, text: `가동 기준 도달 (${electricTemp}°C)` }
+    : {
+        color: COLORS.ok,
+        bg: COLORS.okSoft,
+        text: electricTemp !== null ? `감시 중 · 전기실 ${electricTemp}°C` : '감시 중',
+      };
+
   const piPower = getEntity(ENTITIES.piPowerStatus)?.state ?? '정상';
   const controllerState = getEntity(ENTITIES.controllerStatus)?.state ?? '연결됨';
   const wifiSignal = getEntity(ENTITIES.wifiSignal)?.state;
@@ -98,6 +145,14 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
             </Text>
           </View>
           <View style={styles.infoRow}>
+            <Text style={styles.infoKey}>전기실 온도</Text>
+            <Text style={[styles.infoVal, { color: electricColor }]}>
+              {electricTemp !== null
+                ? `${electricTemp}°C${electricHum !== null ? ` · ${electricHum}%` : ''}`
+                : '—'}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
             <Text style={styles.infoKey}>라즈베리파이 전원</Text>
             <Text style={styles.infoVal}>{piPower}</Text>
           </View>
@@ -112,7 +167,102 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
         </View>
       </View>
 
-      {/* Card 2: Location, Weather & Sun */}
+      {/* Card 2: Electrical Room Ventilation Fan Automation */}
+      <View style={styles.surface}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.titleGroup}>
+            <MaterialCommunityIcons
+              name="fan"
+              size={18}
+              color={fanOn ? COLORS.active : fanAutoOn ? COLORS.ok : COLORS.textSecondary}
+            />
+            <Text style={styles.sectionTitle}>전기실 환기 팬</Text>
+          </View>
+          <ToggleSwitch
+            value={fanAutoOn}
+            onValueChange={() => toggleEntity(ENTITIES.electricRoomFanAuto, 'input_boolean')}
+            activeColor={COLORS.active}
+          />
+        </View>
+
+        <View style={styles.fanStatusRow}>
+          <View style={[styles.statusPill, { backgroundColor: fanStatusMeta.bg }]}>
+            <View style={[styles.dot, { backgroundColor: fanStatusMeta.color }]} />
+            <Text style={[styles.statusPillText, { color: fanStatusMeta.color }]}>
+              {fanStatusMeta.text}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => toggleEntity(ENTITIES.electricRoomFan, 'fan')}
+            style={({ pressed }) => [
+              styles.manualFanBtn,
+              fanOn && styles.manualFanBtnOn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={fanOn ? 'fan-off' : 'fan'}
+              size={13}
+              color={fanOn ? COLORS.pillActiveText : COLORS.textPrimary}
+            />
+            <Text style={[styles.manualFanText, fanOn && styles.manualFanTextOn]}>
+              {fanOn ? '팬 끄기' : '수동 켜기'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.stepperList}>
+          <View style={styles.stepperRow}>
+            <View style={styles.stepperTextCol}>
+              <Text style={styles.stepperTitle}>가동 시작 온도</Text>
+              <Text style={styles.stepperSub}>전기실 온도가 이 값 이상이면 팬 가동</Text>
+            </View>
+            <View style={styles.stepperControls}>
+              <Pressable
+                onPress={() => adjustFanStart(-1)}
+                style={({ pressed }) => [styles.miniStepBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="minus" size={16} color={COLORS.textPrimary} />
+              </Pressable>
+              <Text style={styles.stepperVal}>{fanStartTemp}°C</Text>
+              <Pressable
+                onPress={() => adjustFanStart(1)}
+                style={({ pressed }) => [styles.miniStepBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="plus" size={16} color={COLORS.textPrimary} />
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.stepperRowLast}>
+            <View style={styles.stepperTextCol}>
+              <Text style={styles.stepperTitle}>정지 온도</Text>
+              <Text style={styles.stepperSub}>충분히 식힌 뒤 팬 정지 (반복 방지)</Text>
+            </View>
+            <View style={styles.stepperControls}>
+              <Pressable
+                onPress={() => adjustFanStop(-1)}
+                style={({ pressed }) => [styles.miniStepBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="minus" size={16} color={COLORS.textPrimary} />
+              </Pressable>
+              <Text style={styles.stepperVal}>{fanStopTemp}°C</Text>
+              <Pressable
+                onPress={() => adjustFanStop(1)}
+                style={({ pressed }) => [styles.miniStepBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="plus" size={16} color={COLORS.textPrimary} />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
+        <Text style={styles.fanFootnote}>
+          가동·정지 간격 최소 3°C(권장 5°C)를 유지합니다. ESP32 팬 연동 시 설정 온도에 맞춰 자동 동작합니다.
+        </Text>
+      </View>
+
+      {/* Card 3: Location, Weather & Sun */}
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.titleGroup}>
@@ -148,7 +298,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
         </View>
       </View>
 
-      {/* Card 3: Wireless Sensor Batteries */}
+      {/* Card 4: Wireless Sensor Batteries */}
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.titleGroup}>
@@ -238,7 +388,9 @@ const styles = StyleSheet.create({
   },
   surface: {
     backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.lg,
     padding: SPACING.xl,
     gap: SPACING.md,
   },
@@ -262,6 +414,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
@@ -270,6 +424,115 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: '600',
+  },
+  fanStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  manualFanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  manualFanBtnOn: {
+    backgroundColor: COLORS.pillActiveBg,
+    borderColor: COLORS.pillActiveBorder,
+  },
+  manualFanText: {
+    color: COLORS.textPrimary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  manualFanTextOn: {
+    color: COLORS.pillActiveText,
+    fontWeight: '700',
+  },
+  stepperList: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.divider,
+    paddingTop: SPACING.xs,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.divider,
+    gap: SPACING.sm,
+  },
+  stepperRowLast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    gap: SPACING.sm,
+  },
+  stepperTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  stepperTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  stepperSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+  },
+  stepperControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  miniStepBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperVal: {
+    minWidth: 42,
+    textAlign: 'center',
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  fanFootnote: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
   },
   infoList: {
     marginTop: 2,
@@ -307,6 +570,8 @@ const styles = StyleSheet.create({
   },
   lowBatBanner: {
     backgroundColor: COLORS.warnSoft,
+    borderWidth: 1,
+    borderColor: COLORS.warnBorder,
     borderRadius: RADIUS.md,
     paddingVertical: 10,
     paddingHorizontal: 12,

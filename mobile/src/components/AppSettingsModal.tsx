@@ -12,6 +12,7 @@ interface AppSettingsModalProps {
   onClose: () => void;
   onOpenQuickEditor: () => void;
   onOpenConnection: () => void;
+  onOpenHeroPhotos: () => void;
 }
 
 const SECTION_OPTIONS: { key: DefaultSectionPref; label: string }[] = [
@@ -26,8 +27,9 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   onClose,
   onOpenQuickEditor,
   onOpenConnection,
+  onOpenHeroPhotos,
 }) => {
-  const { quickActionIds, appPrefs, updateAppPrefs, status } = useCampink();
+  const { quickActionIds, appPrefs, customHeroPhotos, updateAppPrefs, status } = useCampink();
   const connectionLabel =
     status === 'connected'
       ? 'LIVE · 연결됨'
@@ -72,7 +74,14 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="fade"
+      onRequestClose={handleClose}
+    >
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={styles.sheet}>
@@ -149,6 +158,25 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
               <Text style={styles.rowLabel}>상단 퀵 제어</Text>
               <View style={styles.rowRight}>
                 <Text style={styles.rowValue}>{quickActionIds.length}개 편집</Text>
+                <MaterialCommunityIcons name="chevron-right" size={18} color={COLORS.textMuted} />
+              </View>
+            </Pressable>
+
+            {/* Row 2.5: Hero Background Photos */}
+            <Pressable
+              onPress={() => {
+                commitTextFields();
+                onClose();
+                onOpenHeroPhotos();
+              }}
+              feedback="highlight"
+              style={styles.row}
+            >
+              <Text style={styles.rowLabel}>히어로 배경 사진</Text>
+              <View style={styles.rowRight}>
+                <Text style={styles.rowValue}>
+                  {customHeroPhotos.length > 0 ? `내 사진 ${customHeroPhotos.length}장` : '기본 4장 · 추가'}
+                </Text>
                 <MaterialCommunityIcons name="chevron-right" size={18} color={COLORS.textMuted} />
               </View>
             </Pressable>

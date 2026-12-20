@@ -23,13 +23,21 @@ export const ENTITIES = {
   batteryPack2Charging: 'binary_sensor.dl_02020224032507022_charging',
   refreshBmsScript: 'script.refresh_bms_packs',
 
-  // Indoor Temperature & Humidity Sensors (Zigbee: Living Room + Bunker)
+  // Indoor Temperature & Humidity Sensors (Zigbee: Living Room + Bunker + Electrical Room)
   livingTemp: 'sensor.0xa4c138f838529f5d_temperature',
   livingHumidity: 'sensor.0xa4c138f838529f5d_humidity',
   livingBattery: 'sensor.0xa4c138f838529f5d_battery',
   bunkerTemp: 'sensor.0xa4c13846133920c5_temperature',
   bunkerHumidity: 'sensor.0xa4c13846133920c5_humidity',
   bunkerBattery: 'sensor.0xa4c13846133920c5_battery',
+  // Electrical room sensor & ventilation fan automation
+  electricRoomTemp: 'sensor.electric_room_temperature',
+  electricRoomHumidity: 'sensor.electric_room_humidity',
+  electricRoomBattery: 'sensor.electric_room_battery',
+  electricRoomFan: 'fan.electric_room_fan',
+  electricRoomFanAuto: 'input_boolean.electric_room_fan_auto',
+  electricRoomFanStartTemp: 'input_number.electric_room_fan_start_temp',
+  electricRoomFanStopTemp: 'input_number.electric_room_fan_stop_temp',
 
   // Campink 9-channel controls (3 lights + 6 switches incl. 2K Inverter)
   lightMain: 'light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung',
@@ -55,6 +63,10 @@ export const ENTITIES = {
   d2SafeToggleScript: 'script.d2_heater_safe_toggle',
   d2LockTimer: 'timer.d2_heater_lock',
   d2BotBattery: 'sensor.kaempingka_hiteo_battery',
+  d2FreezeGuard: 'input_boolean.d2_freeze_guard',
+  d2FreezeStartTemp: 'input_number.d2_freeze_start_temp',
+  d2FreezeStopTemp: 'input_number.d2_freeze_stop_temp',
+  d2FreezeMinBattery: 'input_number.d2_freeze_min_battery',
 
   // Safety, Climate, Outrigger & CCTV
   climateAc: 'climate.eeokeon',
@@ -114,6 +126,7 @@ export interface CampinkChannelMeta {
   domain: 'light' | 'switch';
   label: string;
   shortLabel: string;
+  subtitle?: string;
   icon: string;
   quickControl?: boolean;
   demoWatts: number;
@@ -170,6 +183,7 @@ export const CAMPINK_CHANNELS: CampinkChannelMeta[] = [
     domain: 'switch',
     label: '2K 인버터',
     shortLabel: '2K인버터',
+    subtitle: '에어컨 전원',
     icon: 'lightning-bolt-circle',
     demoWatts: 340,
   },
@@ -305,11 +319,12 @@ export const QUICK_ACTION_CATALOG: QuickActionItem[] = [
 ];
 
 export const DEFAULT_QUICK_ACTION_IDS: string[] = [
-  ENTITIES.lightMain,
   ENTITIES.lightMood,
-  ENTITIES.lightAwning,
-  ENTITIES.switchFridge,
+  ENTITIES.switchCigarJack,
+  ENTITIES.switchInverter2k,
   ENTITIES.switchInverter,
+  'scenario_sleep',
+  ENTITIES.switchWaterPump,
 ];
 
 export interface ZigbeeBatteryMeta {
@@ -322,5 +337,71 @@ export const SENSOR_BATTERIES: ZigbeeBatteryMeta[] = [
   { entityId: ENTITIES.outriggerBattery, label: '아웃트리거' },
   { entityId: ENTITIES.livingBattery, label: '거실 온습도' },
   { entityId: ENTITIES.bunkerBattery, label: '벙커 온습도' },
+  { entityId: ENTITIES.electricRoomBattery, label: '전기실 온습도' },
   { entityId: ENTITIES.d2BotBattery, label: '보일러 스위치봇' },
 ];
+
+const KNOWN_NON_ELECTRIC_TEMP_IDS = new Set<string>([
+  ENTITIES.livingTemp,
+  ENTITIES.bunkerTemp,
+  ENTITIES.batteryPack1Temp,
+  ENTITIES.batteryPack2Temp,
+  ENTITIES.d2RoomTemp,
+  ENTITIES.d2TargetTemp,
+  ENTITIES.d2HeaterTemp,
+  ENTITIES.piCpuTemp,
+]);
+
+export interface ResolvedElectricRoomEntities {
+  temp: string;
+  humidity: string;
+  battery: string;
+}
+
+export function resolveElectricRoomEntities(entities: EntityMap): ResolvedElectricRoomEntities {
+  if (entities[ENTITIES.electricRoomTemp]) {
+    return {
+      temp: ENTITIES.electricRoomTemp,
+      humidity: ENTITIES.electricRoomHumidity,
+      battery: ENTITIES.electricRoomBattery,
+    };
+  }
+
+  let bestId: string | null = null;
+  let bestScore = -1;
+
+  for (const entity of Object.values(entities)) {
+    const id = entity.entity_id;
+    if (!id.startsWith('sensor.') || KNOWN_NON_ELECTRIC_TEMP_IDS.has(id)) continue;
+    const isTemp =
+      entity.attributes?.device_class === 'temperature' || /_temperature$/i.test(id);
+    if (!isTemp) continue;
+    if (/(bms|dabat|dl_|cpu|espar|heater|outdoor|weather|outside)/i.test(id)) continue;
+
+    const friendly = String(entity.attributes?.friendly_name ?? '');
+    let score = 0;
+    if (/(전기실|electric|utility|jeongisil|배전|분전)/i.test(`${id} ${friendly}`)) score += 100;
+    if (/^sensor\.0x[0-9a-f]+_temperature$/i.test(id)) score += 50;
+    if (/_temperature$/i.test(id)) score += 10;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+
+  if (bestId) {
+    const base = bestId.replace(/_temperature$/i, '');
+    return {
+      temp: bestId,
+      humidity: `${base}_humidity`,
+      battery: `${base}_battery`,
+    };
+  }
+
+  return {
+    temp: ENTITIES.electricRoomTemp,
+    humidity: ENTITIES.electricRoomHumidity,
+    battery: ENTITIES.electricRoomBattery,
+  };
+}

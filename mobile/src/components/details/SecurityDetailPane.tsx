@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   View,
+  ViewStyle,
 } from 'react-native';
 import { Pressable } from '../ui/Pressable';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,8 +25,7 @@ import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
 import { ENTITIES } from '../../types/ha';
 import { toInt } from '../../utils/format';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const DEMO_CAM_BG = require('../../../assets/daeguri-hero-on.jpg');
+const DEMO_CAM_BG = require('../../../assets/hero-autumn.jpg');
 
 const InlineVideoPlayer: React.FC<{ uri: string; headers?: Record<string, string> }> = ({
   uri,
@@ -48,6 +50,231 @@ const InlineVideoPlayer: React.FC<{ uri: string; headers?: Record<string, string
   );
 };
 
+interface LiveHlsStreamPlayerProps {
+  uri: string;
+  headers?: Record<string, string>;
+  style: StyleProp<ViewStyle>;
+  contentFit: 'cover' | 'contain';
+  nativeControls?: boolean;
+  onError: (reason: string) => void;
+}
+
+/**
+ * Plays Home Assistant's native HLS live camera stream (`camera/stream`),
+ * matching HA's `picture-entity` (`camera_view: live`).
+ */
+const LiveHlsStreamPlayer: React.FC<LiveHlsStreamPlayerProps> = ({
+  uri,
+  headers,
+  style,
+  contentFit,
+  nativeControls = false,
+  onError,
+}) => {
+  const [ready, setReady] = useState(false);
+  const readyRef = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const source = useMemo(
+    () =>
+      headers && Object.keys(headers).length > 0
+        ? { uri, headers, contentType: 'hls' as const }
+        : { uri, contentType: 'hls' as const },
+    [uri, headers]
+  );
+
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = false;
+    p.muted = !nativeControls;
+    p.play();
+  });
+
+  useEffect(() => {
+    readyRef.current = false;
+    setReady(false);
+    const sub = player.addListener('statusChange', ({ status: playerStatus, error }) => {
+      if (playerStatus === 'readyToPlay') {
+        readyRef.current = true;
+        setReady(true);
+      } else if (playerStatus === 'error') {
+        onErrorRef.current(error?.message || 'HLS 스트림 재생 오류');
+      }
+    });
+    const timer = setTimeout(() => {
+      if (!readyRef.current) {
+        onErrorRef.current('HLS 스트림 응답 시간 초과');
+      }
+    }, 12000);
+    return () => {
+      sub.remove();
+      clearTimeout(timer);
+    };
+  }, [player]);
+
+  return (
+    <View style={style} pointerEvents={nativeControls ? 'auto' : 'none'}>
+      <VideoView
+        player={player}
+        style={StyleSheet.absoluteFill}
+        nativeControls={nativeControls}
+        contentFit={contentFit}
+      />
+      {!ready && (
+        <View style={styles.feedStatusOverlay}>
+          <ActivityIndicator size="small" color={COLORS.textSecondary} />
+          <Text style={styles.feedStatusText}>라이브 스트림 연결 중…</Text>
+        </View>
+      )}
+    </View>
+  );
+};
+
+interface LiveCameraFeedProps {
+  url: string;
+  makeMediaSource: (uri: string) => { uri: string; headers?: Record<string, string> };
+  style: StyleProp<ViewStyle>;
+  resizeMode: 'cover' | 'contain';
+  paused?: boolean;
+  onFrameComplete?: () => void;
+  onRetry?: () => void;
+  fallbackNote?: string | null;
+}
+
+/**
+ * Double-buffered snapshot viewer (fallback when HLS is unavailable): keeps
+ * the last decoded frame visible on the front layer while the next snapshot
+ * loads into the hidden back layer, swapping only after `onLoad` fires.
+ */
+const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
+  url,
+  makeMediaSource,
+  style,
+  resizeMode,
+  paused = false,
+  onFrameComplete,
+  onRetry,
+  fallbackNote,
+}) => {
+  const [slots, setSlots] = useState<[string | null, string | null]>([url, null]);
+  const [frontSlot, setFrontSlot] = useState<0 | 1>(0);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const slotsRef = useRef(slots);
+  const frontSlotRef = useRef(frontSlot);
+  slotsRef.current = slots;
+  frontSlotRef.current = frontSlot;
+
+  useEffect(() => {
+    if (paused) return;
+    const activeFront = frontSlotRef.current;
+    if (slotsRef.current[activeFront] === url) return;
+    const backSlot: 0 | 1 = activeFront === 0 ? 1 : 0;
+    if (slotsRef.current[backSlot] === url) return;
+    setSlots((prev) => {
+      const next: [string | null, string | null] = [prev[0], prev[1]];
+      next[backSlot] = url;
+      return next;
+    });
+  }, [url, paused]);
+
+  const slot0Url = slots[0];
+  const slot1Url = slots[1];
+  const source0 = useMemo(
+    () => (slot0Url ? makeMediaSource(slot0Url) : null),
+    [slot0Url, makeMediaSource]
+  );
+  const source1 = useMemo(
+    () => (slot1Url ? makeMediaSource(slot1Url) : null),
+    [slot1Url, makeMediaSource]
+  );
+
+  const handleSlotLoad = useCallback(
+    (slotIndex: 0 | 1, loadedUrl: string | null) => {
+      if (!loadedUrl || slotsRef.current[slotIndex] !== loadedUrl) return;
+      setHasLoaded(true);
+      setErrorText(null);
+      if (frontSlotRef.current !== slotIndex) {
+        frontSlotRef.current = slotIndex;
+        setFrontSlot(slotIndex);
+      }
+      onFrameComplete?.();
+    },
+    [onFrameComplete]
+  );
+
+  const handleSlotError = useCallback(
+    (e: { nativeEvent?: { error?: string } }) => {
+      const msg = e?.nativeEvent?.error;
+      setErrorText(typeof msg === 'string' && msg.trim() ? msg.trim() : '스냅샷 로드 실패');
+      onFrameComplete?.();
+    },
+    [onFrameComplete]
+  );
+
+  return (
+    <View style={style}>
+      {source0 && (
+        <Image
+          source={source0}
+          style={[
+            StyleSheet.absoluteFill,
+            { zIndex: frontSlot === 0 ? 2 : 1, opacity: frontSlot === 0 ? 1 : 0 },
+          ]}
+          resizeMode={resizeMode}
+          fadeDuration={0}
+          onLoad={() => handleSlotLoad(0, slot0Url)}
+          onError={handleSlotError}
+        />
+      )}
+      {source1 && (
+        <Image
+          source={source1}
+          style={[
+            StyleSheet.absoluteFill,
+            { zIndex: frontSlot === 1 ? 2 : 1, opacity: frontSlot === 1 ? 1 : 0 },
+          ]}
+          resizeMode={resizeMode}
+          fadeDuration={0}
+          onLoad={() => handleSlotLoad(1, slot1Url)}
+          onError={handleSlotError}
+        />
+      )}
+      {!hasLoaded && (
+        <View style={styles.feedStatusOverlay}>
+          {errorText ? (
+            <>
+              <MaterialCommunityIcons
+                name="video-off-outline"
+                size={24}
+                color={COLORS.textMuted}
+              />
+              <Text style={styles.feedStatusText}>영상을 불러올 수 없습니다</Text>
+              <Text style={styles.feedErrorDetail} numberOfLines={2}>
+                {fallbackNote ? `${fallbackNote} · ${errorText}` : errorText}
+              </Text>
+              {onRetry && (
+                <Pressable
+                  onPress={onRetry}
+                  style={({ pressed }) => [styles.feedRetryBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="refresh" size={14} color={COLORS.textPrimary} />
+                  <Text style={styles.feedRetryText}>다시 연결</Text>
+                </Pressable>
+              )}
+            </>
+          ) : (
+            <>
+              <ActivityIndicator size="small" color={COLORS.textSecondary} />
+              <Text style={styles.feedStatusText}>영상 불러오는 중…</Text>
+            </>
+          )}
+        </View>
+      )}
+    </View>
+  );
+};
+
 interface DetailPaneProps {
   onBack?: () => void;
   initialMediaPath?: string | null;
@@ -59,7 +286,8 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
   initialMediaPath,
   onClearInitialMedia,
 }) => {
-  const { getEntity, settings, status, toggleEntity, fetchCctvMedia } = useCampink();
+  const { getEntity, settings, status, toggleEntity, fetchCctvMedia, fetchCameraStreamUrl } =
+    useCampink();
   const isDemo = settings.demoMode || !settings.token.trim();
   const cfAccess = useMemo(
     () => ({
@@ -94,11 +322,10 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
     }
   };
 
-  // Keep the camera snapshot feed fresh while visible. Fullscreen refreshes faster.
-  useEffect(() => {
-    const id = setInterval(() => setTick(Date.now()), liveFullscreen ? 1500 : 3000);
-    return () => clearInterval(id);
-  }, [liveFullscreen]);
+  const pendingFrameSinceRef = useRef<number | null>(null);
+  const handleFrameComplete = useCallback(() => {
+    pendingFrameSinceRef.current = null;
+  }, []);
 
   const loadMedia = useCallback(async () => {
     const items = await fetchCctvMedia();
@@ -136,9 +363,80 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
   const coAlarm = getEntity(ENTITIES.coAlarm)?.state === 'on';
   const coPpm = toInt(getEntity(ENTITIES.coPpm)?.state, 0);
 
+  const [hlsUrl, setHlsUrl] = useState<string | null>(null);
+  const [hlsError, setHlsError] = useState<string | null>(null);
+  const [hlsLoading, setHlsLoading] = useState(false);
+  const [streamAttempt, setStreamAttempt] = useState(0);
+
+  // Request HA's native HLS live stream (matching HA's picture-entity live view).
+  useEffect(() => {
+    if (!cameraOn || isDemo || status !== 'connected') {
+      setHlsUrl(null);
+      setHlsError(null);
+      setHlsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setHlsLoading(true);
+    setHlsError(null);
+    fetchCameraStreamUrl(ENTITIES.cameraLive)
+      .then((url) => {
+        if (cancelled) return;
+        setHlsLoading(false);
+        if (url) {
+          setHlsUrl(url);
+        } else {
+          setHlsUrl(null);
+          setHlsError('HA HLS 스트림 없음');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHlsLoading(false);
+        setHlsUrl(null);
+        setHlsError('HA 스트림 요청 실패');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cameraOn, isDemo, status, fetchCameraStreamUrl, streamAttempt]);
+
+  const useHlsStream = Boolean(cameraOn && !isDemo && hlsUrl && !hlsError);
+  const hlsSource = useMemo(
+    () => (hlsUrl ? makeMediaSource(hlsUrl) : null),
+    [hlsUrl, makeMediaSource]
+  );
+
+  const handleHlsError = useCallback((reason: string) => {
+    setHlsError(reason);
+    setHlsUrl(null);
+  }, []);
+
+  const handleRetryFeed = useCallback(() => {
+    pendingFrameSinceRef.current = null;
+    setTick(Date.now());
+    setStreamAttempt((n) => n + 1);
+  }, []);
+
+  // Fallback snapshot polling runs only when HLS is unavailable or failed.
+  useEffect(() => {
+    if (!cameraOn || isDemo || useHlsStream || hlsLoading) {
+      pendingFrameSinceRef.current = null;
+      return;
+    }
+    const intervalMs = liveFullscreen ? 1500 : 3000;
+    const id = setInterval(() => {
+      const now = Date.now();
+      if (pendingFrameSinceRef.current !== null && now - pendingFrameSinceRef.current < 8000) {
+        return;
+      }
+      pendingFrameSinceRef.current = now;
+      setTick(now);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [cameraOn, isDemo, liveFullscreen, useHlsStream, hlsLoading]);
+
   const entityPic = cameraEntity?.attributes?.entity_picture as string | undefined;
-  // Use the camera proxy directly in live mode even if the WebSocket is reconnecting,
-  // so a transient connection hiccup never freezes the feed on the static demo image.
   const liveCameraUrl =
     cameraOn && !isDemo
       ? buildCameraProxyUrl(settings.haUrl, ENTITIES.cameraLive, entityPic, tick)
@@ -205,13 +503,34 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
               <MaterialCommunityIcons name="video-off-outline" size={32} color={COLORS.textMuted} />
               <Text style={styles.camOffText}>카메라 꺼짐 (프라이버시 모드)</Text>
             </View>
+          ) : useHlsStream && hlsSource ? (
+            !liveFullscreen ? (
+              <LiveHlsStreamPlayer
+                key={hlsSource.uri}
+                uri={hlsSource.uri}
+                headers={hlsSource.headers}
+                style={styles.feedImage}
+                contentFit="cover"
+                onError={handleHlsError}
+              />
+            ) : (
+              <View style={styles.feedImage} />
+            )
+          ) : cameraOn && !isDemo && hlsLoading ? (
+            <View style={styles.feedStatusOverlay}>
+              <ActivityIndicator size="small" color={COLORS.textSecondary} />
+              <Text style={styles.feedStatusText}>라이브 스트림 연결 중…</Text>
+            </View>
           ) : liveCameraUrl ? (
-            <Image
-              key={`cctv-feed-${tick}`}
-              source={makeMediaSource(liveCameraUrl)}
+            <LiveCameraFeed
+              url={liveCameraUrl}
+              makeMediaSource={makeMediaSource}
               style={styles.feedImage}
               resizeMode="cover"
-              fadeDuration={0}
+              paused={liveFullscreen}
+              onFrameComplete={handleFrameComplete}
+              onRetry={handleRetryFeed}
+              fallbackNote={hlsError}
             />
           ) : (
             <Image
@@ -232,7 +551,9 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
 
               <View style={styles.liveTag}>
                 <View style={[styles.dot, { backgroundColor: COLORS.danger }]} />
-                <Text style={styles.liveTagText}>{liveCameraUrl ? 'LIVE' : 'DEMO FEED'}</Text>
+                <Text style={styles.liveTagText}>
+                  {useHlsStream ? 'LIVE · HLS' : liveCameraUrl ? 'LIVE' : 'DEMO FEED'}
+                </Text>
               </View>
 
               <Pressable
@@ -252,7 +573,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
             onPress={() => toggleEntity(ENTITIES.cameraPower, 'switch')}
             style={({ pressed }) => [
               styles.controlBtn,
-              cameraOn && { backgroundColor: COLORS.activeSoft },
+              cameraOn && { backgroundColor: COLORS.activeSoft, borderColor: COLORS.activeBorder },
               pressed && styles.pressed,
             ]}
           >
@@ -270,7 +591,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
             onPress={() => toggleEntity(ENTITIES.cctvGuardMode, 'input_boolean')}
             style={({ pressed }) => [
               styles.controlBtn,
-              guardOn && { backgroundColor: COLORS.okSoft },
+              guardOn && { backgroundColor: COLORS.okSoft, borderColor: COLORS.okBorder },
               pressed && styles.pressed,
             ]}
           >
@@ -383,6 +704,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
         </View>
       </View>
 
+
       {/* Full-Screen Live CCTV Modal */}
       <Modal
         visible={liveFullscreen}
@@ -395,7 +717,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
             <View style={styles.liveTagInline}>
               <View style={[styles.dot, { backgroundColor: COLORS.danger }]} />
               <Text style={styles.liveTagText}>
-                {liveCameraUrl ? 'CCTV LIVE' : 'DEMO FEED'} · {nowStr}
+                {useHlsStream ? 'CCTV LIVE · HLS' : liveCameraUrl ? 'CCTV LIVE' : 'DEMO FEED'} · {nowStr}
               </Text>
             </View>
             <Pressable
@@ -407,13 +729,35 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
           </View>
 
           <View style={styles.fullLiveStage}>
-            {liveCameraUrl ? (
-              <Image
-                key={`cctv-full-${tick}`}
-                source={makeMediaSource(liveCameraUrl)}
+            {!cameraOn ? (
+              <View style={styles.camOffPlaceholder}>
+                <MaterialCommunityIcons name="video-off-outline" size={32} color={COLORS.textMuted} />
+                <Text style={styles.camOffText}>카메라 꺼짐 (프라이버시 모드)</Text>
+              </View>
+            ) : useHlsStream && hlsSource ? (
+              <LiveHlsStreamPlayer
+                key={`full_${hlsSource.uri}`}
+                uri={hlsSource.uri}
+                headers={hlsSource.headers}
+                style={styles.fullLiveImage}
+                contentFit="contain"
+                nativeControls
+                onError={handleHlsError}
+              />
+            ) : cameraOn && !isDemo && hlsLoading ? (
+              <View style={styles.feedStatusOverlay}>
+                <ActivityIndicator size="small" color={COLORS.textSecondary} />
+                <Text style={styles.feedStatusText}>라이브 스트림 연결 중…</Text>
+              </View>
+            ) : liveCameraUrl ? (
+              <LiveCameraFeed
+                url={liveCameraUrl}
+                makeMediaSource={makeMediaSource}
                 style={styles.fullLiveImage}
                 resizeMode="contain"
-                fadeDuration={0}
+                onFrameComplete={handleFrameComplete}
+                onRetry={handleRetryFeed}
+                fallbackNote={hlsError}
               />
             ) : (
               <Image
@@ -720,7 +1064,9 @@ const styles = StyleSheet.create({
   },
   surface: {
     backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.lg,
     padding: SPACING.xl,
     gap: SPACING.md,
   },
@@ -770,6 +1116,47 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 12,
   },
+  feedStatusOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.bg,
+  },
+  feedStatusText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  feedErrorDetail: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  feedRetryBtn: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+  },
+  feedRetryText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   liveTag: {
     position: 'absolute',
     top: 10,
@@ -814,7 +1201,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingVertical: 13,
     borderRadius: RADIUS.md,
   },
@@ -833,6 +1222,8 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -841,6 +1232,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
@@ -922,6 +1315,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+  },
+  departureStatusPill: {
+    fontSize: 11,
+    fontWeight: '600',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    overflow: 'hidden',
+  },
+  departureBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 13,
+    borderRadius: RADIUS.md,
+    marginTop: 4,
+  },
+  departureBtnActive: {
+    backgroundColor: COLORS.activeSoft,
+    borderColor: COLORS.activeBorder,
   },
   fullLiveRoot: {
     flex: 1,

@@ -61,17 +61,96 @@ export function weatherLabel(state?: string): string {
     case 'cloudy':
       return '흐림';
     case 'rainy':
-    case 'pouring':
       return '비';
+    case 'pouring':
+      return '폭우';
     case 'snowy':
-    case 'snowy-rainy':
       return '눈';
+    case 'snowy-rainy':
+      return '눈/비';
+    case 'lightning-rainy':
+      return '뇌우 · 비';
+    case 'lightning':
+      return '뇌우';
+    case 'hail':
+      return '우박';
     case 'fog':
       return '안개';
     case 'windy':
+    case 'windy-variant':
       return '강풍';
     default:
       return state || '—';
+  }
+}
+
+export interface WeatherAlertBadge {
+  icon:
+    | 'weather-rainy'
+    | 'weather-pouring'
+    | 'weather-snowy'
+    | 'weather-snowy-rainy'
+    | 'weather-lightning-rainy'
+    | 'weather-hail';
+  label: string;
+  color: string;
+  bg: string;
+  border: string;
+}
+
+/** Returns a highlighted badge descriptor when HA weather reports rain, snow, hail, or thunderstorm. */
+export function getPrecipitationBadge(state?: string): WeatherAlertBadge | null {
+  switch ((state ?? '').toLowerCase()) {
+    case 'rainy':
+      return {
+        icon: 'weather-rainy',
+        label: '비',
+        color: '#7DD3FC',
+        bg: 'rgba(56, 189, 248, 0.16)',
+        border: 'rgba(125, 211, 252, 0.42)',
+      };
+    case 'pouring':
+      return {
+        icon: 'weather-pouring',
+        label: '폭우',
+        color: '#60A5FA',
+        bg: 'rgba(59, 130, 246, 0.22)',
+        border: 'rgba(96, 165, 250, 0.5)',
+      };
+    case 'snowy':
+      return {
+        icon: 'weather-snowy',
+        label: '눈',
+        color: '#E0F2FE',
+        bg: 'rgba(224, 242, 254, 0.16)',
+        border: 'rgba(224, 242, 254, 0.42)',
+      };
+    case 'snowy-rainy':
+      return {
+        icon: 'weather-snowy-rainy',
+        label: '눈/비',
+        color: '#BAE6FD',
+        bg: 'rgba(186, 230, 253, 0.16)',
+        border: 'rgba(186, 230, 253, 0.42)',
+      };
+    case 'lightning-rainy':
+      return {
+        icon: 'weather-lightning-rainy',
+        label: '뇌우 · 비',
+        color: '#FCD34D',
+        bg: 'rgba(245, 158, 11, 0.18)',
+        border: 'rgba(252, 211, 77, 0.45)',
+      };
+    case 'hail':
+      return {
+        icon: 'weather-hail',
+        label: '우박',
+        color: '#BAE6FD',
+        bg: 'rgba(186, 230, 253, 0.18)',
+        border: 'rgba(186, 230, 253, 0.45)',
+      };
+    default:
+      return null;
   }
 }
 

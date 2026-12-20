@@ -9,12 +9,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { CampinkProvider, useCampink } from './src/context/CampinkContext';
 import { TopBar } from './src/components/TopBar';
 import { VehicleHero } from './src/components/VehicleHero';
-import { VehicleActionSheet } from './src/components/VehicleActionSheet';
 import { QuickControlsRow } from './src/components/QuickControlsRow';
 import { QuickControlsModal } from './src/components/QuickControlsModal';
 import { DetailSection, FlatMenuList } from './src/components/FlatMenuList';
@@ -25,13 +24,15 @@ import { SystemDetailPane } from './src/components/details/SystemDetailPane';
 import { SettingsModal } from './src/components/SettingsModal';
 import { AppSettingsModal } from './src/components/AppSettingsModal';
 import { NotificationCenterModal } from './src/components/NotificationCenterModal';
+import { HeroPhotosModal } from './src/components/HeroPhotosModal';
 import { COLORS, FOLD_BREAKPOINT, RADIUS, SPACING } from './src/theme/tokens';
 import { PreviewMode } from './src/types/ha';
 import { AlertSection } from './src/types/alerts';
 
 const DashboardScreen: React.FC = () => {
   const { width, height } = useWindowDimensions();
-  const { toast, appPrefs } = useCampink();
+  const insets = useSafeAreaInsets();
+  const { toast, appPrefs, scrollLocked } = useCampink();
   const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
   const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
   const [foldedDetail, setFoldedDetail] = useState<DetailSection | null>(null);
@@ -39,7 +40,7 @@ const DashboardScreen: React.FC = () => {
   const [haSettingsOpen, setHaSettingsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [quickEditorOpen, setQuickEditorOpen] = useState(false);
-  const [vehicleActionsOpen, setVehicleActionsOpen] = useState(false);
+  const [heroPhotosOpen, setHeroPhotosOpen] = useState(false);
   const [pendingMediaPath, setPendingMediaPath] = useState<string | null>(null);
   const [leftViewportH, setLeftViewportH] = useState(0);
   const [leftContentH, setLeftContentH] = useState(0);
@@ -149,8 +150,13 @@ const DashboardScreen: React.FC = () => {
     }
   };
 
+  const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={isFullBleedFoldedHome ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}
+    >
       <StatusBar style="light" />
 
       {Platform.OS === 'web' && (
@@ -178,7 +184,7 @@ const DashboardScreen: React.FC = () => {
                 unfoldedDensity === 'dense' && styles.leftPaneScrollContentDense,
               ]}
               showsVerticalScrollIndicator={false}
-              scrollEnabled={allowLeftScroll}
+              scrollEnabled={allowLeftScroll && !scrollLocked}
               bounces={false}
               alwaysBounceVertical={false}
               overScrollMode="never"
@@ -187,10 +193,12 @@ const DashboardScreen: React.FC = () => {
             >
               <VehicleHero
                 density={unfoldedDensity}
+                isUnfolded={true}
                 onOpenSettings={() => setAppSettingsOpen(true)}
                 onOpenNotifications={() => setNotificationsOpen(true)}
                 onOpenConnection={openConnectionSettings}
-                onOpenActions={() => setVehicleActionsOpen(true)}
+                onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
+                onOpenClimate={() => handleSelectSection('climate')}
               />
               <View style={styles.leftControlGroup}>
                 <QuickControlsRow
@@ -216,6 +224,7 @@ const DashboardScreen: React.FC = () => {
               style={styles.rightCol}
               contentContainerStyle={styles.paneScrollContent}
               showsVerticalScrollIndicator={false}
+              scrollEnabled={!scrollLocked}
             >
               {renderDetailPane(selectedSection)}
             </ScrollView>
@@ -224,8 +233,12 @@ const DashboardScreen: React.FC = () => {
       ) : (
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, styles.scrollContentFolded]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            foldedDetail ? styles.scrollContentFoldedDetail : styles.scrollContentFoldedHome,
+          ]}
           showsVerticalScrollIndicator={false}
+          scrollEnabled={!scrollLocked}
         >
           <View
             style={[
@@ -242,17 +255,22 @@ const DashboardScreen: React.FC = () => {
             ) : (
               <View style={styles.homeColumn}>
                 <VehicleHero
+                  isUnfolded={false}
+                  topInset={isFullBleedFoldedHome ? insets.top : 0}
                   onOpenSettings={() => setAppSettingsOpen(true)}
                   onOpenNotifications={() => setNotificationsOpen(true)}
                   onOpenConnection={openConnectionSettings}
-                  onOpenActions={() => setVehicleActionsOpen(true)}
+                  onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
+                  onOpenClimate={() => handleSelectSection('climate')}
                 />
-                <QuickControlsRow onOpenEditor={() => setQuickEditorOpen(true)} />
-                <FlatMenuList
-                  activeSection={null}
-                  isUnfolded={false}
-                  onSelectSection={handleSelectSection}
-                />
+                <View style={styles.homeLowerPadded}>
+                  <QuickControlsRow onOpenEditor={() => setQuickEditorOpen(true)} />
+                  <FlatMenuList
+                    activeSection={null}
+                    isUnfolded={false}
+                    onSelectSection={handleSelectSection}
+                  />
+                </View>
               </View>
             )}
           </View>
@@ -272,6 +290,7 @@ const DashboardScreen: React.FC = () => {
         onClose={() => setAppSettingsOpen(false)}
         onOpenQuickEditor={() => setQuickEditorOpen(true)}
         onOpenConnection={openConnectionSettings}
+        onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
       />
       <SettingsModal visible={haSettingsOpen} onClose={() => setHaSettingsOpen(false)} />
       <NotificationCenterModal
@@ -280,10 +299,7 @@ const DashboardScreen: React.FC = () => {
         onOpenSection={handleOpenAlertSection}
       />
       <QuickControlsModal visible={quickEditorOpen} onClose={() => setQuickEditorOpen(false)} />
-      <VehicleActionSheet
-        visible={vehicleActionsOpen}
-        onClose={() => setVehicleActionsOpen(false)}
-      />
+      <HeroPhotosModal visible={heroPhotosOpen} onClose={() => setHeroPhotosOpen(false)} />
     </SafeAreaView>
   );
 };
@@ -334,7 +350,12 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: Platform.OS === 'web' ? 16 : 20,
   },
-  scrollContentFolded: {
+  scrollContentFoldedHome: {
+    alignItems: 'center',
+    paddingHorizontal: 0,
+    paddingTop: 0,
+  },
+  scrollContentFoldedDetail: {
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingTop: Platform.OS === 'web' ? 4 : 8,
@@ -355,7 +376,7 @@ const styles = StyleSheet.create({
   foldedPreviewFrame: {
     backgroundColor: COLORS.bg,
     borderRadius: RADIUS.xl,
-    paddingHorizontal: SPACING.md,
+    overflow: 'hidden',
     paddingBottom: SPACING.xl,
   },
   twoColRow: {
@@ -381,8 +402,11 @@ const styles = StyleSheet.create({
   },
   homeColumn: {
     flex: 1,
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
+    justifyContent: 'flex-start',
+    gap: SPACING.xs,
+  },
+  homeLowerPadded: {
+    paddingHorizontal: SPACING.lg,
   },
   backBtn: {
     flexDirection: 'row',

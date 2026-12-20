@@ -38,7 +38,7 @@ function isAbsoluteOverlay(style: PressableProps['style']): boolean {
  */
 export const Pressable: React.FC<TactilePressableProps> = ({
   style,
-  onPressIn,
+  onPress,
   disabled,
   feedback = 'default',
   haptic = 'selection',
@@ -46,20 +46,20 @@ export const Pressable: React.FC<TactilePressableProps> = ({
 }) => {
   const absoluteOverlay = isAbsoluteOverlay(style);
 
-  const handlePressIn = (event: GestureResponderEvent) => {
+  const handlePress = (event: GestureResponderEvent) => {
     if (!disabled && !absoluteOverlay && haptic !== 'none' && Platform.OS !== 'web') {
       Haptics.selectionAsync().catch(() => {
         // Haptics can be unavailable (low power mode, simulator, permissions).
       });
     }
-    onPressIn?.(event);
+    onPress?.(event);
   };
 
   return (
     <RNPressable
       {...rest}
       disabled={disabled}
-      onPressIn={handlePressIn}
+      onPress={handlePress}
       style={(state) => {
         const resolved = typeof style === 'function' ? style(state) : style;
         if (!state.pressed || disabled || feedback === 'none' || absoluteOverlay) {
