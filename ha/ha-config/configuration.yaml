@@ -105,6 +105,29 @@ input_text:
     name: 현재 캠핑카 위치
     initial: "경기도 화성시"
     icon: mdi:map-marker
+  daeguri_push_token:
+    name: 데구리 앱 푸시 토큰
+    max: 255
+    initial: ""
+    icon: mdi:bell-badge
+
+rest_command:
+  daeguri_push:
+    url: "https://exp.host/--/api/v2/push/send"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {
+        "to": "{{ states('input_text.daeguri_push_token') }}",
+        "title": {{ title | to_json }},
+        "body": {{ message | to_json }},
+        "sound": "default",
+        "priority": "{{ priority | default('high') }}",
+        "channelId": "{{ channel | default('default') }}",
+        "data": {
+          "clickAction": "{{ clickAction | default('daeguri://home') }}"
+        }
+      }
 
 timer:
   d2_heater_lock:

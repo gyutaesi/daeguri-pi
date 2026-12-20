@@ -17,6 +17,7 @@ venv/
 *.env
 !*.env.example
 secrets.yaml
+*-firebase-adminsdk-*.json
 
 # ESPHome build & cache
 esphome/.esphome/

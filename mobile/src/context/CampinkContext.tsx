@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { createInitialDemoEntities, recalcDemoPower } from '../data/demoState';
 import { callHaService, CctvMediaItem, fetchHaStates, HaWebSocketClient } from '../services/haClient';
+import { registerForExpoPushToken, sendTestLocalPushNotification } from '../services/pushNotifications';
 import {
   AppPreferences,
   CustomHeroPhoto,
@@ -82,6 +83,9 @@ interface CampinkContextValue {
   setScrollLocked: (locked: boolean) => void;
   markAlertRead: (alertId: string) => void;
   markAllAlertsRead: () => void;
+  removeAlert: (alertId: string) => void;
+  clearAlerts: () => void;
+  sendDemoTestPush: () => Promise<void>;
   getEntity: (entityId: string) => HaEntityState | undefined;
   toggleEntity: (entityId: string, domain: 'light' | 'switch' | 'input_boolean' | 'fan') => Promise<void>;
   setLightBrightness: (entityId: string, brightnessPct: number) => Promise<void>;
@@ -91,6 +95,7 @@ interface CampinkContextValue {
   triggerD2SafeToggle: () => Promise<void>;
   triggerCctvClip: () => Promise<void>;
   runBmsRefresh: () => Promise<void>;
+  runControllerSync: () => Promise<void>;
   runLocationSync: () => Promise<void>;
   fetchCctvMedia: () => Promise<CctvMediaItem[]>;
   fetchCameraStreamUrl: (entityId: string) => Promise<string | null>;
@@ -157,6 +162,8 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const prevEntitiesRef = useRef<EntityMap | null>(null);
   const lastAlertKeyRef = useRef<Record<string, number>>({});
   const locationSyncBusyRef = useRef(false);
+  const lastControllerSyncMsRef = useRef(0);
+  const syncedPushTokenRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -264,6 +271,31 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       cfAccessClientSecret: settings.cfAccessClientSecret,
     };
 
+    const isForeground = () => {
+      if (Platform.OS === 'web') {
+        return typeof document === 'undefined' || document.visibilityState === 'visible';
+      }
+      return AppState.currentState === 'active';
+    };
+
+    // Triggers campink-bridge to poll GET /Request only while foregrounded (protects controller sleep mode).
+    const triggerControllerAutoSync = () => {
+      if (!active || !isForeground()) return;
+      const now = Date.now();
+      if (now - lastControllerSyncMsRef.current < 10000) return;
+      lastControllerSyncMsRef.current = now;
+      void callHaService(
+        settings.haUrl,
+        settings.token,
+        'button',
+        'press',
+        { entity_id: ENTITIES.controllerSyncButton },
+        cfAccess
+      ).catch(() => {
+        // Ignore transient errors; manual refresh and next foreground/interval will retry.
+      });
+    };
+
     // REST fallback so the UI still loads/refreshes even when the WebSocket cannot connect.
     const syncViaRest = async () => {
       try {
@@ -286,6 +318,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
           wsConnected = true;
           setStatus('connected');
           setErrorMessage(null);
+          triggerControllerAutoSync();
         },
         onStates: (map) => {
           if (!active) return;
@@ -312,6 +345,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     wsRef.current = client;
     client.connect();
     void syncViaRest();
+    triggerControllerAutoSync();
 
     const handleForeground = () => {
       if (!active) return;
@@ -322,6 +356,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
         client.refreshStates();
         void syncViaRest();
       }
+      triggerControllerAutoSync();
     };
 
     let removeAppState: (() => void) | null = null;
@@ -347,6 +382,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } else {
         void syncViaRest();
       }
+      triggerControllerAutoSync();
     }, 30000);
 
     return () => {
@@ -360,6 +396,37 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       wsRef.current = null;
     };
   }, [settings, settingsLoaded]);
+
+  // Sync this device's Expo Push Token to HA input_text.daeguri_push_token so HA sends OS pushes to Daeguri.
+  const haPushToken = entities[ENTITIES.daeguriPushToken]?.state;
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (settings.demoMode || !settings.token.trim() || status !== 'connected') return;
+
+    let cancelled = false;
+    registerForExpoPushToken().then((token) => {
+      if (cancelled || !token) return;
+      if (haPushToken === token || syncedPushTokenRef.current === token) return;
+      syncedPushTokenRef.current = token;
+      void callHaService(
+        settings.haUrl,
+        settings.token,
+        'input_text',
+        'set_value',
+        { entity_id: ENTITIES.daeguriPushToken, value: token },
+        {
+          cfAccessClientId: settings.cfAccessClientId,
+          cfAccessClientSecret: settings.cfAccessClientSecret,
+        }
+      ).catch(() => {
+        syncedPushTokenRef.current = null;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [haPushToken, settings.cfAccessClientId, settings.cfAccessClientSecret, settings.demoMode, settings.haUrl, settings.token, status]);
 
   // 1-second tick for timer.d2_heater_lock countdown
   useEffect(() => {
@@ -490,6 +557,39 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return prev.map((item) => (item.read ? item : { ...item, read: true }));
     });
   }, []);
+
+  const removeAlert = useCallback((alertId: string) => {
+    setAlerts((prev) => prev.filter((item) => item.id !== alertId));
+  }, []);
+
+  const clearAlerts = useCallback(() => {
+    setAlerts([]);
+  }, []);
+
+  const sendDemoTestPush = useCallback(async () => {
+    const now = Date.now();
+    const demoAlert: AppAlert = {
+      id: `demo_push_${now}`,
+      title: '[테스트] 보일러 가동 시작',
+      body: '데구리 푸시 알림 테스트입니다. (OS 배너 2초 뒤 도착)',
+      severity: 'info',
+      section: 'climate',
+      ts: now,
+      read: false,
+    };
+    setAlerts((prev) => [demoAlert, ...prev].slice(0, 50));
+
+    const res = await sendTestLocalPushNotification();
+    if (res.ok) {
+      showToast('2초 뒤 OS 테스트 알림이 도착합니다 (탭하면 공조 이동)');
+    } else if (res.reason === 'web') {
+      showToast('웹에서는 OS 푸시를 지원하지 않아 알림함에만 추가했습니다');
+    } else if (res.reason === 'denied') {
+      showToast('알림 권한이 꺼져 있습니다. 기기 설정에서 허용해 주세요');
+    } else {
+      showToast(`테스트 알림 실패: ${res.reason ?? '알 수 없는 오류'}`);
+    }
+  }, [showToast]);
 
   const unreadAlertCount = useMemo(
     () => alerts.reduce((acc, item) => acc + (item.read ? 0 : 1), 0),
@@ -820,6 +920,29 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       showToast('CCTV 인물 클립 저장·알림 스크립트 실행됨');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'CCTV 클립 스크립트 실행 실패');
+    }
+  }, [cfAccess, isDemo, settings.haUrl, settings.token, showToast]);
+
+  const runControllerSync = useCallback(async () => {
+    if (isDemo) {
+      showToast('컨트롤러 상태 동기화 완료 (데모)');
+      return;
+    }
+    lastControllerSyncMsRef.current = Date.now();
+    try {
+      await callHaService(
+        settings.haUrl,
+        settings.token,
+        'button',
+        'press',
+        {
+          entity_id: ENTITIES.controllerSyncButton,
+        },
+        cfAccess
+      );
+      showToast('컨트롤러 상태 동기화 요청 완료');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '컨트롤러 상태 동기화 실패');
     }
   }, [cfAccess, isDemo, settings.haUrl, settings.token, showToast]);
 
@@ -1191,6 +1314,9 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setScrollLocked,
       markAlertRead,
       markAllAlertsRead,
+      removeAlert,
+      clearAlerts,
+      sendDemoTestPush,
       getEntity,
       toggleEntity,
       setLightBrightness,
@@ -1200,6 +1326,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       triggerD2SafeToggle,
       triggerCctvClip,
       runBmsRefresh,
+      runControllerSync,
       runLocationSync,
       fetchCctvMedia,
       fetchCameraStreamUrl,
@@ -1236,6 +1363,9 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       scrollLocked,
       markAlertRead,
       markAllAlertsRead,
+      removeAlert,
+      clearAlerts,
+      sendDemoTestPush,
       getEntity,
       toggleEntity,
       setLightBrightness,
@@ -1245,6 +1375,7 @@ export const CampinkProvider: React.FC<{ children: React.ReactNode }> = ({ child
       triggerD2SafeToggle,
       triggerCctvClip,
       runBmsRefresh,
+      runControllerSync,
       runLocationSync,
       fetchCctvMedia,
       fetchCameraStreamUrl,

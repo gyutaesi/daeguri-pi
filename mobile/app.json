@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.daeguri.campink",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#161718",
@@ -51,6 +52,13 @@
         "expo-image-picker",
         {
           "photosPermission": "캠핑카 배경 사진을 앨범에서 선택하기 위해 사진 접근 권한이 필요합니다."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#161718"
         }
       ],
       [

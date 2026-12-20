@@ -3,6 +3,7 @@ import {
   BackHandler,
   Linking,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,7 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 import { CampinkProvider, useCampink } from './src/context/CampinkContext';
+import { extractClickAction } from './src/services/pushNotifications';
 import { TopBar } from './src/components/TopBar';
 import { VehicleHero } from './src/components/VehicleHero';
 import { QuickControlsRow } from './src/components/QuickControlsRow';
@@ -32,7 +35,8 @@ import { AlertSection } from './src/types/alerts';
 const DashboardScreen: React.FC = () => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { toast, appPrefs, scrollLocked } = useCampink();
+  const { toast, appPrefs, scrollLocked, runControllerSync } = useCampink();
+  const [refreshing, setRefreshing] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
   const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
   const [foldedDetail, setFoldedDetail] = useState<DetailSection | null>(null);
@@ -97,6 +101,22 @@ const DashboardScreen: React.FC = () => {
     return () => sub.remove();
   }, [handleDeepLink]);
 
+  // Open target section when the user taps a Daeguri OS push notification
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        const action = extractClickAction(response);
+        if (action) handleDeepLink(action);
+      })
+      .catch(() => {});
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const action = extractClickAction(response);
+      if (action) handleDeepLink(action);
+    });
+    return () => sub.remove();
+  }, [handleDeepLink]);
+
   // Support Android OS back gesture/button when inside a folded detail screen
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -150,6 +170,26 @@ const DashboardScreen: React.FC = () => {
     }
   };
 
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await runControllerSync();
+    } finally {
+      setTimeout(() => setRefreshing(false), 350);
+    }
+  }, [refreshing, runControllerSync]);
+
+  const makeRefreshControl = () => (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={handleRefresh}
+      tintColor={COLORS.textSecondary}
+      colors={[COLORS.ok]}
+      progressBackgroundColor={COLORS.surface}
+    />
+  );
+
   const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
 
   return (
@@ -188,6 +228,7 @@ const DashboardScreen: React.FC = () => {
               bounces={false}
               alwaysBounceVertical={false}
               overScrollMode="never"
+              refreshControl={allowLeftScroll ? makeRefreshControl() : undefined}
               onLayout={(e) => setLeftViewportH(Math.round(e.nativeEvent.layout.height))}
               onContentSizeChange={(_w, h) => setLeftContentH(Math.round(h))}
             >
@@ -225,6 +266,7 @@ const DashboardScreen: React.FC = () => {
               contentContainerStyle={styles.paneScrollContent}
               showsVerticalScrollIndicator={false}
               scrollEnabled={!scrollLocked}
+              refreshControl={makeRefreshControl()}
             >
               {renderDetailPane(selectedSection)}
             </ScrollView>
@@ -239,6 +281,7 @@ const DashboardScreen: React.FC = () => {
           ]}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!scrollLocked}
+          refreshControl={makeRefreshControl()}
         >
           <View
             style={[

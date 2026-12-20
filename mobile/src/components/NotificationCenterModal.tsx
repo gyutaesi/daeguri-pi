@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -66,8 +68,29 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onClose,
   onOpenSection,
 }) => {
-  const { alerts, unreadAlertCount, markAlertRead, markAllAlertsRead } = useCampink();
+  const {
+    status,
+    alerts,
+    unreadAlertCount,
+    markAlertRead,
+    markAllAlertsRead,
+    removeAlert,
+    clearAlerts,
+    sendDemoTestPush,
+  } = useCampink();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+
+  const handleClearAll = () => {
+    if (alerts.length === 0) return;
+    if (Platform.OS === 'web') {
+      clearAlerts();
+      return;
+    }
+    Alert.alert('알림함 비우기', '저장된 모든 알림을 삭제할까요?', [
+      { text: '취소', style: 'cancel' },
+      { text: '삭제', style: 'destructive', onPress: clearAlerts },
+    ]);
+  };
 
   const shownAlerts = useMemo(() => {
     if (filter === 'unread') return alerts.filter((item) => !item.read);
@@ -108,6 +131,18 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 ]}
               >
                 <Text style={styles.readAllText}>모두 읽음</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleClearAll}
+                disabled={alerts.length === 0}
+                accessibilityLabel="알림함 비우기"
+                style={({ pressed }) => [
+                  styles.clearBtn,
+                  alerts.length === 0 && styles.readAllDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="trash-can-outline" size={15} color={COLORS.danger} />
               </Pressable>
               <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="알림함 닫기">
                 <MaterialCommunityIcons name="close" size={18} color={COLORS.textSecondary} />
@@ -193,16 +228,35 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                         <Text style={styles.alertTime}>{formatAlertTime(item.ts)}</Text>
                       </View>
                     </View>
-                    <MaterialCommunityIcons
-                      name="chevron-right"
-                      size={18}
-                      color={COLORS.textMuted}
-                    />
+                    <Pressable
+                      onPress={() => removeAlert(item.id)}
+                      accessibilityLabel="알림 삭제"
+                      hitSlop={8}
+                      style={({ pressed }) => [styles.deleteItemBtn, pressed && styles.pressed]}
+                    >
+                      <MaterialCommunityIcons
+                        name="close"
+                        size={16}
+                        color={COLORS.textMuted}
+                      />
+                    </Pressable>
                   </Pressable>
                 );
               })
             )}
           </ScrollView>
+
+          {status === 'demo' && (
+            <View style={styles.demoFooter}>
+              <Pressable
+                onPress={() => void sendDemoTestPush()}
+                style={({ pressed }) => [styles.demoPushBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="bell-ring-outline" size={16} color={COLORS.active} />
+                <Text style={styles.demoPushText}>데모 OS 푸시 테스트 (2초 뒤 알림)</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -282,6 +336,22 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: '600',
+  },
+  clearBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.dangerSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteItemBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
   },
   closeBtn: {
     width: 30,
@@ -402,6 +472,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
+  },
+  demoFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.divider,
+    paddingTop: SPACING.sm,
+    marginTop: SPACING.xs,
+  },
+  demoPushBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.activeSoft,
+    paddingVertical: 11,
+    borderRadius: RADIUS.md,
+  },
+  demoPushText: {
+    color: COLORS.active,
+    fontSize: 12,
+    fontWeight: '600',
   },
   pressed: {
     opacity: 0.72,

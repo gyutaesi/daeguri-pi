@@ -86,12 +86,10 @@ cctv_send_snapshot:
       data:
         filename: "/config/www/cctv/{{ fname }}"
     - action: shell_command.prune_cctv_snapshots
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "📸 떠호네 행보캠 · CCTV 스냅샷"
         message: "{{ now().strftime('%m/%d %H:%M:%S') }} 캠핑카 CCTV 스냅샷이 저장되었습니다."
-        data:
-          image: "/local/cctv/{{ fname }}"
-          clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
-          priority: high
-          ttl: 0
+        clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
+        priority: "high"
+        channel: "critical"

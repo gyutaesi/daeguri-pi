@@ -183,7 +183,7 @@ interface DetailPaneProps {
 }
 
 export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
-  const { getEntity, cabinTemps, toggleEntity, setLightBrightness, setScrollLocked, runBmsRefresh, scenarios, runScenario } = useCampink();
+  const { getEntity, cabinTemps, toggleEntity, setLightBrightness, setScrollLocked, runBmsRefresh, runControllerSync, scenarios, runScenario } = useCampink();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingScenario, setEditingScenario] = useState<ScenarioItem | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
@@ -324,7 +324,16 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
 
       {/* Lighting (3 channels + Dimming controls for active lights) */}
       <View style={styles.surface}>
-        <Text style={styles.sectionTitle}>조명</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>조명</Text>
+          <Pressable
+            onPress={runControllerSync}
+            style={({ pressed }) => [styles.refreshPill, pressed && styles.pressed]}
+          >
+            <MaterialCommunityIcons name="refresh" size={14} color={COLORS.textSecondary} />
+            <Text style={styles.refreshText}>상태 동기화</Text>
+          </Pressable>
+        </View>
         <View style={styles.channelRow}>
           {LIGHT_CHANNELS.map((ch) => {
             const entity = getEntity(ch.entityId);

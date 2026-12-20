@@ -84,6 +84,8 @@ export const ENTITIES = {
   piCpuTemp: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo',
   piPowerStatus: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_jeonweon_sangtae',
   controllerStatus: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae',
+  controllerSyncButton: 'button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa',
+  daeguriPushToken: 'input_text.daeguri_push_token',
   wifiSignal: 'sensor.kaempingka_signal_level',
   locationName: 'input_text.campink_location_name',
   weatherDefault: 'weather.met_no_37_1995_126_8313',
