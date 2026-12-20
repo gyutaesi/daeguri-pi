@@ -3,7 +3,7 @@
     "name": "데구리",
     "slug": "daeguri-campink",
     "scheme": "daeguri",
-    "version": "1.0.8",
+    "version": "1.0.9",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     "android": {
       "package": "com.daeguri.campink",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#161718",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -171,26 +171,24 @@ const DashboardScreen: React.FC = () => {
     }
   }, [refreshing, runControllerSync]);
 
-  const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
   const topSafeInset =
     Platform.OS === 'android'
       ? Math.max(insets.top, RNStatusBar.currentHeight ?? 0)
       : insets.top;
 
-  const makeRefreshControl = (offset = 0) => (
+  const makeRefreshControl = () => (
     <RefreshControl
       refreshing={refreshing}
       onRefresh={handleRefresh}
       tintColor={COLORS.textSecondary}
       colors={[COLORS.ok]}
       progressBackgroundColor={COLORS.surface}
-      progressViewOffset={offset}
     />
   );
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, !isFullBleedFoldedHome && { paddingTop: topSafeInset }]}
+      style={[styles.safeArea, { paddingTop: topSafeInset }]}
       edges={['left', 'right', 'bottom']}
     >
       <StatusBar style="light" />
@@ -277,7 +275,7 @@ const DashboardScreen: React.FC = () => {
           ]}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!scrollLocked}
-          refreshControl={makeRefreshControl(isFullBleedFoldedHome ? topSafeInset : 0)}
+          refreshControl={makeRefreshControl()}
         >
           <View
             style={[
@@ -295,7 +293,7 @@ const DashboardScreen: React.FC = () => {
               <View style={styles.homeColumn}>
                 <VehicleHero
                   isUnfolded={false}
-                  topInset={isFullBleedFoldedHome ? topSafeInset : 0}
+                  topInset={0}
                   onOpenSettings={() => setAppSettingsOpen(true)}
                   onOpenNotifications={() => setNotificationsOpen(true)}
                   onOpenConnection={openConnectionSettings}
