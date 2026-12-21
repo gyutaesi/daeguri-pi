@@ -1,73 +1,34 @@
 import { Platform } from 'react-native';
-import { CfAccessCredentials, EntityMap, HaEntityState } from '../types/ha';
+import { EntityMap, HaEntityState } from '../types/ha';
+import {
+  buildCfAccessHeaders,
+  buildHaApiHeaders,
+  buildHaMediaHeaders,
+  buildHaMediaSource,
+  buildWsUrl,
+  CfAccessCredentials,
+  isValidHttpUrl,
+  normalizeBaseUrl,
+  resolveHaAssetUrl,
+} from './cfHeaders';
 
-export function buildCfAccessHeaders(cfAccess?: CfAccessCredentials): Record<string, string> {
-  const clientId = cfAccess?.cfAccessClientId?.trim() ?? '';
-  const clientSecret = cfAccess?.cfAccessClientSecret?.trim() ?? '';
-  if (!clientId || !clientSecret) {
-    return {};
-  }
-  return {
-    'CF-Access-Client-Id': clientId,
-    'CF-Access-Client-Secret': clientSecret,
-  };
-}
-
-export function buildHaMediaHeaders(
-  cfAccess?: CfAccessCredentials,
-  token?: string
-): Record<string, string> {
-  const headers: Record<string, string> = {
-    ...buildCfAccessHeaders(cfAccess),
-  };
-  const trimmedToken = token?.trim() ?? '';
-  if (trimmedToken) {
-    headers.Authorization = `Bearer ${trimmedToken}`;
-  }
-  return headers;
-}
-
-export function buildHaMediaSource(
-  uri: string,
-  cfAccess?: CfAccessCredentials,
-  token?: string,
-  haUrl?: string
-): { uri: string; headers?: Record<string, string> } {
-  if (haUrl) {
-    try {
-      const targetOrigin = new URL(uri).origin;
-      const haOrigin = new URL(normalizeBaseUrl(haUrl)).origin;
-      if (targetOrigin !== haOrigin) {
-        return { uri };
-      }
-    } catch {
-      // Relative or non-standard URL: still attach headers
-    }
-  }
-  const headers = buildHaMediaHeaders(cfAccess, token);
-  return Object.keys(headers).length > 0 ? { uri, headers } : { uri };
-}
+export {
+  buildCfAccessHeaders,
+  buildHaApiHeaders,
+  buildHaMediaHeaders,
+  buildHaMediaSource,
+  buildWsUrl,
+  isValidHttpUrl,
+  normalizeBaseUrl,
+  resolveHaAssetUrl,
+};
+export type { CfAccessCredentials };
 
 type ReactNativeWebSocketConstructor = new (
   url: string,
   protocols?: string | string[] | null,
   options?: { headers?: Record<string, string> }
 ) => WebSocket;
-
-export function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
-}
-
-export function buildWsUrl(haUrl: string): string {
-  const base = normalizeBaseUrl(haUrl);
-  if (base.startsWith('https://')) {
-    return `${base.replace(/^https:\/\//, 'wss://')}/api/websocket`;
-  }
-  if (base.startsWith('http://')) {
-    return `${base.replace(/^http:\/\//, 'ws://')}/api/websocket`;
-  }
-  return `ws://${base}/api/websocket`;
-}
 
 export function buildCameraProxyUrl(
   haUrl: string,
@@ -114,14 +75,6 @@ export function formatHistoryFullLabel(ts: number): string {
     return `오늘 ${hh}:${mm}`;
   }
   return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
-}
-
-function buildHaApiHeaders(token: string, cfAccess?: CfAccessCredentials): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-    ...buildCfAccessHeaders(cfAccess),
-  };
 }
 
 function webCredentialsOption(): Pick<RequestInit, 'credentials'> {

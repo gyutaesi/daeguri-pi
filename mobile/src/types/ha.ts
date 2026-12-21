@@ -1,97 +1,11 @@
-export const DEFAULT_HA_URL = 'https://daeguri.useeffect.net';
-export const TAILSCALE_HA_URL = 'http://100.71.29.1:8123';
+import { STANDARD_ENTITY_DEFAULTS } from './profile';
 
-export const HA_URL_PRESETS = [
-  { label: '외부 HTTPS', url: DEFAULT_HA_URL },
-  { label: 'Tailscale', url: TAILSCALE_HA_URL },
-] as const;
+export const DEFAULT_HA_URL = '';
+export const HA_URL_PRESETS: readonly { label: string; url: string }[] = [];
 
 export const ENTITIES = {
-  // Battery (daBat600 x 2 = 1,200Ah) & BMS Details
-  batteryTotal: 'sensor.dabat_total_battery',
-  powerTotal: 'sensor.dabat_total_power',
-  currentTotal: 'sensor.dabat_total_current',
-  batteryPack1: 'sensor.dl_02020224032507019_battery',
-  batteryPack1Voltage: 'sensor.dl_02020224032507019_voltage',
-  batteryPack1DeltaCell: 'sensor.dl_02020224032507019_delta_cell_voltage',
-  batteryPack1Temp: 'sensor.dl_02020224032507019_temperature',
-  batteryPack1Charging: 'binary_sensor.dl_02020224032507019_charging',
-  batteryPack2: 'sensor.dl_02020224032507022_battery',
-  batteryPack2Voltage: 'sensor.dl_02020224032507022_voltage',
-  batteryPack2DeltaCell: 'sensor.dl_02020224032507022_delta_cell_voltage',
-  batteryPack2Temp: 'sensor.dl_02020224032507022_temperature',
-  batteryPack2Charging: 'binary_sensor.dl_02020224032507022_charging',
-  refreshBmsScript: 'script.refresh_bms_packs',
-
-  // Indoor Temperature & Humidity Sensors (Zigbee: Living Room + Bunker + Electrical Room)
-  livingTemp: 'sensor.0xa4c138f838529f5d_temperature',
-  livingHumidity: 'sensor.0xa4c138f838529f5d_humidity',
-  livingBattery: 'sensor.0xa4c138f838529f5d_battery',
-  bunkerTemp: 'sensor.0xa4c13846133920c5_temperature',
-  bunkerHumidity: 'sensor.0xa4c13846133920c5_humidity',
-  bunkerBattery: 'sensor.0xa4c13846133920c5_battery',
-  // Electrical room sensor & ventilation fan automation
-  electricRoomTemp: 'sensor.electric_room_temperature',
-  electricRoomHumidity: 'sensor.electric_room_humidity',
-  electricRoomBattery: 'sensor.electric_room_battery',
-  electricRoomFan: 'fan.electric_room_fan',
-  electricRoomFanAuto: 'input_boolean.electric_room_fan_auto',
-  electricRoomFanStartTemp: 'input_number.electric_room_fan_start_temp',
-  electricRoomFanStopTemp: 'input_number.electric_room_fan_stop_temp',
-
-  // Campink 9-channel controls (3 lights + 6 switches incl. 2K Inverter)
-  lightMain: 'light.kaempingka_ddeohone_haengbokaem_kaempingkeu_meindeung',
-  lightMood: 'light.kaempingka_ddeohone_haengbokaem_kaempingkeu_mudeudeung',
-  lightAwning: 'light.kaempingka_ddeohone_haengbokaem_kaempingkeu_eoningdeung',
-  switchFridge: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_naengjanggo',
-  switchWaterPump: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_mulpeompeu',
-  switchInverter: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_inbeoteo',
-  switchInverter2k: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_2k_inbeoteo',
-  switchCigarJack: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_sigeojaeg',
-  switchTv: 'switch.kaempingka_ddeohone_haengbokaem_kaempingkeu_tv',
-
-  // Eberspacher D2 CAN Monitor & Safe Toggle
-  d2Connected: 'binary_sensor.kaempingka_espar_d2_monitor_heater_connected',
-  d2Heating: 'binary_sensor.kaempingka_espar_d2_monitor_heater_heating',
-  d2State: 'sensor.kaempingka_espar_d2_monitor_heater_state',
-  d2Fault: 'sensor.kaempingka_espar_d2_monitor_heater_fault',
-  d2Command: 'sensor.kaempingka_espar_d2_monitor_controller_command',
-  d2RoomTemp: 'sensor.kaempingka_espar_d2_monitor_room_temperature',
-  d2TargetTemp: 'sensor.kaempingka_espar_d2_monitor_target_temperature',
-  d2HeaterTemp: 'sensor.kaempingka_espar_d2_monitor_heater_temperature',
-  d2StatusLed: 'light.kaempingka_espar_d2_monitor_status_led',
-  d2SafeToggleScript: 'script.d2_heater_safe_toggle',
-  d2LockTimer: 'timer.d2_heater_lock',
-  d2BotBattery: 'sensor.kaempingka_hiteo_battery',
-  d2FreezeGuard: 'input_boolean.d2_freeze_guard',
-  d2FreezeStartTemp: 'input_number.d2_freeze_start_temp',
-  d2FreezeStopTemp: 'input_number.d2_freeze_stop_temp',
-  d2FreezeMinBattery: 'input_number.d2_freeze_min_battery',
-
-  // Safety, Climate, Outrigger & CCTV
-  climateAc: 'climate.eeokeon',
-  coAlarm: 'binary_sensor.0xa4c1381bf345ffff_carbon_monoxide',
-  coPpm: 'sensor.0xa4c1381bf345ffff_co',
-  coBattery: 'sensor.0xa4c1381bf345ffff_battery',
-  doorContact: 'binary_sensor.0xa4c1380b70e17d22_contact', // Outrigger sensor
-  outriggerBattery: 'sensor.0xa4c1380b70e17d22_battery',
-  cameraLive: 'camera.kaempingka_live_view',
-  cameraPower: 'switch.kaempingka',
-  cctvGuardMode: 'input_boolean.cctv_guard_mode',
-  cctvClipScript: 'script.cctv_person_clip_and_notify',
-
-  // Server, Hub, Location & Weather
-  piCpuTemp: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo',
-  piPowerStatus: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_jeonweon_sangtae',
-  controllerStatus: 'sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae',
-  controllerSyncButton: 'button.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_sangtae_donggihwa',
-  daeguriPushToken: 'input_text.daeguri_push_token',
-  wifiSignal: 'sensor.kaempingka_signal_level',
-  locationName: 'input_text.campink_location_name',
-  weatherDefault: 'weather.met_no_37_1995_126_8313',
-  sunNextRising: 'sensor.sun_next_rising',
-  sunNextSetting: 'sensor.sun_next_setting',
-  updateLocationScript: 'script.update_location_from_fold8',
+  ...STANDARD_ENTITY_DEFAULTS,
+  daeguriPushToken: STANDARD_ENTITY_DEFAULTS.pushTokenTarget,
 } as const;
 
 export type EntityId = (typeof ENTITIES)[keyof typeof ENTITIES] | string;

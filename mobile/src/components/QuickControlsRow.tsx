@@ -289,9 +289,9 @@ export const QuickControlsRow: React.FC<QuickControlsRowProps> = ({
     rows.push(items.slice(i, i + 3));
   }
 
-  const pillHeight = density === 'dense' ? 40 : density === 'compact' ? 44 : 48;
-  const iconSize = density === 'dense' ? 16 : 18;
-  const gridGap = density === 'dense' ? 7 : 10;
+  const pillHeight = density === 'dense' ? 44 : density === 'compact' ? 46 : 48;
+  const iconSize = density === 'dense' ? 17 : 18;
+  const gridGap = 10;
 
   return (
     <View style={[styles.grid, { gap: gridGap }]}>

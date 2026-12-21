@@ -4,7 +4,8 @@ import { Pressable } from '../ui/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
-import { CAMPINK_CHANNELS, ENTITIES, ScenarioItem } from '../../types/ha';
+import { ScenarioItem } from '../../types/ha';
+import { POWER_CHANNEL_KEYS } from '../../utils/entityResolver';
 import {
   formatDurationKorean,
   estimateBatteryRuntime,
@@ -14,20 +15,7 @@ import {
 import { isScenarioMatched, toFloat, toInt } from '../../utils/format';
 import { ScenarioEditorModal } from '../ScenarioEditorModal';
 import { HistoryChartModal } from '../HistoryChartModal';
-import { BATTERY_HISTORY_SERIES } from '../../utils/historySeries';
-
-const LIGHT_CHANNELS = CAMPINK_CHANNELS.filter((c) => c.domain === 'light');
-const POWER_CHANNEL_ORDER: string[] = [
-  ENTITIES.switchCigarJack,
-  ENTITIES.switchInverter2k,
-  ENTITIES.switchInverter,
-  ENTITIES.switchWaterPump,
-  ENTITIES.switchTv,
-  ENTITIES.switchFridge,
-];
-const POWER_CHANNELS = POWER_CHANNEL_ORDER.map((id) =>
-  CAMPINK_CHANNELS.find((c) => c.entityId === id)
-).filter((c): c is (typeof CAMPINK_CHANNELS)[number] => Boolean(c));
+import { buildBatteryHistorySeries } from '../../utils/historySeries';
 
 function summarizeScenario(scenario: ScenarioItem): string {
   const vals = Object.values(scenario.actions);
@@ -183,24 +171,56 @@ interface DetailPaneProps {
 }
 
 export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
-  const { getEntity, cabinTemps, toggleEntity, setLightBrightness, setScrollLocked, runBmsRefresh, runControllerSync, scenarios, runScenario } = useCampink();
+  const {
+    getEntity,
+    getEntityByKey,
+    features,
+    entityOverrides,
+    batteryCapacityAh,
+    campinkChannels,
+    bmsPacks,
+    cabinTemps,
+    toggleEntity,
+    setLightBrightness,
+    setScrollLocked,
+    runBmsRefresh,
+    runControllerSync,
+    scenarios,
+    runScenario,
+  } = useCampink();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingScenario, setEditingScenario] = useState<ScenarioItem | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
 
-  const batteryPct = Math.max(0, Math.min(100, toInt(getEntity(ENTITIES.batteryTotal)?.state, 85)));
-  const powerW = toInt(getEntity(ENTITIES.powerTotal)?.state, 0);
-  const currentA = toFloat(getEntity(ENTITIES.currentTotal)?.state, 0);
+  const batteryHistorySeries = useMemo(
+    () => buildBatteryHistorySeries(features, entityOverrides),
+    [entityOverrides, features]
+  );
 
-  const pack1 = Math.max(0, Math.min(100, toInt(getEntity(ENTITIES.batteryPack1)?.state, batteryPct)));
-  const pack1V = toFloat(getEntity(ENTITIES.batteryPack1Voltage)?.state, 13.2);
-  const pack1DeltaMv = Math.round(toFloat(getEntity(ENTITIES.batteryPack1DeltaCell)?.state, 0.004) * 1000);
-  const pack1Temp = toInt(getEntity(ENTITIES.batteryPack1Temp)?.state, 18);
+  const lightChannels = useMemo(
+    () => campinkChannels.filter((c) => c.domain === 'light'),
+    [campinkChannels]
+  );
+  const powerChannels = useMemo(
+    () =>
+      POWER_CHANNEL_KEYS.map((key) => campinkChannels.find((c) => c.key === key)).filter(
+        (c): c is (typeof campinkChannels)[number] => Boolean(c)
+      ),
+    [campinkChannels]
+  );
 
-  const pack2 = Math.max(0, Math.min(100, toInt(getEntity(ENTITIES.batteryPack2)?.state, batteryPct)));
-  const pack2V = toFloat(getEntity(ENTITIES.batteryPack2Voltage)?.state, 13.2);
-  const pack2DeltaMv = Math.round(toFloat(getEntity(ENTITIES.batteryPack2DeltaCell)?.state, 0.005) * 1000);
-  const pack2Temp = toInt(getEntity(ENTITIES.batteryPack2Temp)?.state, 18);
+  const batteryPct = Math.max(0, Math.min(100, toInt(getEntityByKey('batteryTotal')?.state, 0)));
+  const powerW = toInt(getEntityByKey('powerTotal')?.state, 0);
+  const currentA = toFloat(getEntityByKey('currentTotal')?.state, 0);
+
+  const packReadings = bmsPacks.map((pack) => ({
+    ...pack,
+    soc: Math.max(0, Math.min(100, toInt(getEntity(pack.socId)?.state, batteryPct))),
+    voltage: toFloat(getEntity(pack.voltageId)?.state, 0),
+    deltaMv: Math.round(toFloat(getEntity(pack.deltaCellId)?.state, 0) * 1000),
+    temp: toInt(getEntity(pack.tempId)?.state, 0),
+  }));
+  const hasTwoPacks = packReadings.length === 2;
 
   const isCharging = powerW > 5;
   const batteryColor =
@@ -208,7 +228,7 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
   const powerSign = powerW > 0 ? '+' : '';
   const ampSign = currentA > 0 ? '+' : '';
 
-  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA);
+  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA, batteryCapacityAh);
   const runtimeMeta = (() => {
     if (runtime.mode === 'full') {
       return {
@@ -253,27 +273,30 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
     if (powerW >= -5) return null;
     const drawAmps = Math.abs(currentA) > 0.2 ? Math.abs(currentA) : Math.abs(powerW) / 13.2;
     const usedAh8h = drawAmps * 8;
-    const currentAh = (1200 * batteryPct) / 100;
-    return Math.max(0, Math.round(((currentAh - usedAh8h) / 1200) * 100));
+    const currentAh = (batteryCapacityAh * batteryPct) / 100;
+    return Math.max(0, Math.round(((currentAh - usedAh8h) / batteryCapacityAh) * 100));
   })();
 
-  const balance = summarizePackBalance(
-    pack1,
-    pack2,
-    pack1Temp,
-    pack2Temp,
-    pack1DeltaMv,
-    pack2DeltaMv
-  );
-  const balanceGuidance = balance.ok
-    ? null
-    : [
-        balance.exceedPct ? '잔량차: 충전 완료 후 밸런싱·병렬 배선 확인' : null,
-        balance.exceedTemp ? '온도차: 통풍/직사광·한쪽 발열 확인' : null,
-        balance.exceedCell ? '셀편차: 충전 완료 후 밸런싱, 지속 시 셀 점검' : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
+  const balance = hasTwoPacks
+    ? summarizePackBalance(
+        packReadings[0].soc,
+        packReadings[1].soc,
+        packReadings[0].temp,
+        packReadings[1].temp,
+        packReadings[0].deltaMv,
+        packReadings[1].deltaMv
+      )
+    : null;
+  const balanceGuidance =
+    !balance || balance.ok
+      ? null
+      : [
+          balance.exceedPct ? '잔량차: 충전 완료 후 밸런싱·병렬 배선 확인' : null,
+          balance.exceedTemp ? '온도차: 통풍/직사광·한쪽 발열 확인' : null,
+          balance.exceedCell ? '셀편차: 충전 완료 후 밸런싱, 지속 시 셀 점검' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   return (
     <View style={styles.container}>
@@ -322,7 +345,8 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
         </View>
       </View>
 
-      {/* Lighting (3 channels + Dimming controls for active lights) */}
+      {/* Lighting (dynamic channels + Dimming controls for active lights) */}
+      {features.campinkController && lightChannels.length > 0 && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>조명</Text>
@@ -335,7 +359,7 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           </Pressable>
         </View>
         <View style={styles.channelRow}>
-          {LIGHT_CHANNELS.map((ch) => {
+          {lightChannels.map((ch) => {
             const entity = getEntity(ch.entityId);
             const isOn = entity?.state === 'on';
             const rawBrightness = entity?.attributes?.brightness;
@@ -370,9 +394,9 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           })}
         </View>
 
-        {LIGHT_CHANNELS.some((ch) => getEntity(ch.entityId)?.state === 'on') && (
+        {lightChannels.some((ch) => getEntity(ch.entityId)?.state === 'on') && (
           <View style={styles.dimmerList}>
-            {LIGHT_CHANNELS.map((ch) => {
+            {lightChannels.map((ch) => {
               const entity = getEntity(ch.entityId);
               if (entity?.state !== 'on') return null;
               const rawBrightness = entity.attributes?.brightness;
@@ -394,12 +418,14 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           </View>
         )}
       </View>
+      )}
 
-      {/* Appliances / Power (6 channels incl. 2K Inverter) */}
+      {/* Appliances / Power (dynamic channels) */}
+      {features.campinkController && powerChannels.length > 0 && (
       <View style={styles.surface}>
         <Text style={styles.sectionTitle}>전원 · 가전</Text>
         <View style={styles.channelGrid}>
-          {POWER_CHANNELS.map((ch) => {
+          {powerChannels.map((ch) => {
             const isOn = getEntity(ch.entityId)?.state === 'on';
             return (
               <Pressable
@@ -439,6 +465,7 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           })}
         </View>
       </View>
+      )}
       {/* Editable One-tap Camping Scenarios */}
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
@@ -511,10 +538,13 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
         </View>
       </View>
 
-      {/* 1,200Ah Battery 2-Pack BMS Detail + Refresh */}
+      {/* Battery BMS Detail (0 / 1 / 2 packs) + Refresh */}
+      {features.bms && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>배터리 · 1,200Ah</Text>
+          <Text style={styles.sectionTitle}>
+            배터리 · {batteryCapacityAh.toLocaleString('ko-KR')}Ah
+          </Text>
           <Pressable
             onPress={runBmsRefresh}
             style={({ pressed }) => [styles.refreshPill, pressed && styles.pressed]}
@@ -569,71 +599,67 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           </View>
         )}
 
-        <View
-          style={[
-            styles.balanceBanner,
-            !balance.ok && { backgroundColor: COLORS.warnSoft },
-          ]}
-        >
-          <View style={styles.balanceTopRow}>
-            <View style={styles.balanceLeft}>
-              <View
-                style={[
-                  styles.balanceDot,
-                  { backgroundColor: balance.ok ? COLORS.ok : COLORS.warn },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.balanceTitle,
-                  { color: balance.ok ? COLORS.ok : COLORS.warn },
-                ]}
-              >
-                팩 밸런스 {balance.ok ? '양호' : '확인 필요'}
+        {balance && (
+          <View
+            style={[
+              styles.balanceBanner,
+              !balance.ok && { backgroundColor: COLORS.warnSoft },
+            ]}
+          >
+            <View style={styles.balanceTopRow}>
+              <View style={styles.balanceLeft}>
+                <View
+                  style={[
+                    styles.balanceDot,
+                    { backgroundColor: balance.ok ? COLORS.ok : COLORS.warn },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.balanceTitle,
+                    { color: balance.ok ? COLORS.ok : COLORS.warn },
+                  ]}
+                >
+                  팩 밸런스 {balance.ok ? '양호' : '확인 필요'}
+                </Text>
+              </View>
+              <Text style={styles.balanceSub}>
+                잔량차 {balance.diffPct}%p · 온도차 {balance.diffTempC}°C · 셀편차 최대{' '}
+                {balance.maxDeltaMv}mV
               </Text>
             </View>
-            <Text style={styles.balanceSub}>
-              잔량차 {balance.diffPct}%p · 온도차 {balance.diffTempC}°C · 셀편차 최대{' '}
-              {balance.maxDeltaMv}mV
+            <Text style={styles.balanceCriteria}>
+              기준: 잔량차 {PACK_BALANCE_LIMITS.diffPct}%p 미만 · 온도차{' '}
+              {PACK_BALANCE_LIMITS.diffTempC}°C 미만 · 셀편차 {PACK_BALANCE_LIMITS.maxDeltaMv}mV 미만
             </Text>
+            {balanceGuidance && (
+              <Text style={styles.balanceGuide}>{balanceGuidance}</Text>
+            )}
           </View>
-          <Text style={styles.balanceCriteria}>
-            기준: 잔량차 {PACK_BALANCE_LIMITS.diffPct}%p 미만 · 온도차{' '}
-            {PACK_BALANCE_LIMITS.diffTempC}°C 미만 · 셀편차 {PACK_BALANCE_LIMITS.maxDeltaMv}mV 미만
-          </Text>
-          {balanceGuidance && (
-            <Text style={styles.balanceGuide}>{balanceGuidance}</Text>
-          )}
-        </View>
+        )}
 
-        <View style={styles.packGroup}>
-          <View style={styles.packRow}>
-            <View style={styles.packLabelRow}>
-              <Text style={styles.packName}>배터리 팩 #1 (600Ah)</Text>
-              <Text style={styles.packPct}>{pack1}%</Text>
-            </View>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${pack1}%`, backgroundColor: batteryColor }]} />
-            </View>
-            <Text style={styles.bmsSub}>
-              {pack1V.toFixed(2)}V · 셀편차 {pack1DeltaMv}mV · {pack1Temp}°C
-            </Text>
+        {packReadings.length > 0 && (
+          <View style={styles.packGroup}>
+            {packReadings.map((pack) => (
+              <View key={pack.socId} style={styles.packRow}>
+                <View style={styles.packLabelRow}>
+                  <Text style={styles.packName}>
+                    {pack.label} ({Math.round(batteryCapacityAh / packReadings.length)}Ah)
+                  </Text>
+                  <Text style={styles.packPct}>{pack.soc}%</Text>
+                </View>
+                <View style={styles.track}>
+                  <View style={[styles.fill, { width: `${pack.soc}%`, backgroundColor: batteryColor }]} />
+                </View>
+                <Text style={styles.bmsSub}>
+                  {pack.voltage.toFixed(2)}V · 셀편차 {pack.deltaMv}mV · {pack.temp}°C
+                </Text>
+              </View>
+            ))}
           </View>
-
-          <View style={styles.packRow}>
-            <View style={styles.packLabelRow}>
-              <Text style={styles.packName}>배터리 팩 #2 (600Ah)</Text>
-              <Text style={styles.packPct}>{pack2}%</Text>
-            </View>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${pack2}%`, backgroundColor: batteryColor }]} />
-            </View>
-            <Text style={styles.bmsSub}>
-              {pack2V.toFixed(2)}V · 셀편차 {pack2DeltaMv}mV · {pack2Temp}°C
-            </Text>
-          </View>
-        </View>
+        )}
       </View>
+      )}
 
       <ScenarioEditorModal
         visible={editorOpen}
@@ -643,7 +669,7 @@ export const PowerDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
       <HistoryChartModal
         visible={chartOpen}
         title="배터리 잔량 추이"
-        seriesList={BATTERY_HISTORY_SERIES}
+        seriesList={batteryHistorySeries}
         onClose={() => setChartOpen(false)}
       />
     </View>

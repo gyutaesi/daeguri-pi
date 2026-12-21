@@ -18,10 +18,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../context/CampinkContext';
 import { ThirdMetricPref } from '../services/storage';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
-import { ENTITIES } from '../types/ha';
 import { estimateBatteryRuntime, formatDurationKorean } from '../utils/energy';
 import { formatIsoTimeHHMM, getPrecipitationBadge, toFloat, toInt } from '../utils/format';
-import { BATTERY_HISTORY_SERIES, CLIMATE_HISTORY_SERIES } from '../utils/historySeries';
+import { buildBatteryHistorySeries, buildClimateHistorySeries } from '../utils/historySeries';
 import { HistoryChartModal } from './HistoryChartModal';
 
 interface HeroScene {
@@ -74,7 +73,13 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
 }) => {
   const { height: windowHeight } = useWindowDimensions();
   const {
-    getEntity,
+    activeProfile,
+    features,
+    entityOverrides,
+    batteryCapacityAh,
+    getEntityByKey,
+    makeMediaSource,
+    runControllerSync,
     cabinTemps,
     weatherEntity,
     appPrefs,
@@ -88,16 +93,43 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
   const thirdMetricMode: ThirdMetricPref = appPrefs.thirdMetricMode ?? 'runtime';
   const autoRotate = appPrefs.heroAutoRotate ?? true;
 
+  const batteryHistorySeries = useMemo(
+    () => buildBatteryHistorySeries(features, entityOverrides),
+    [entityOverrides, features]
+  );
+  const climateHistorySeries = useMemo(
+    () => buildClimateHistorySeries(features, entityOverrides),
+    [entityOverrides, features]
+  );
+
   const allScenes = useMemo<HeroScene[]>(() => {
+    const profileScene: HeroScene | null =
+      activeProfile?.image.kind === 'ha' && activeProfile.image.path.trim()
+        ? {
+            id: 'profile_ha_image',
+            label: activeProfile.image.label || activeProfile.name,
+            source: makeMediaSource(activeProfile.image.path),
+          }
+        : activeProfile?.image.kind === 'local' && activeProfile.image.uri.trim()
+        ? {
+            id: 'profile_local_image',
+            label: activeProfile.image.label || activeProfile.name,
+            source: { uri: activeProfile.image.uri },
+          }
+        : null;
+
     const customScenes: HeroScene[] = customHeroPhotos.map((p) => ({
       id: p.id,
       label: p.label,
-      source: { uri: p.uri },
+      source: makeMediaSource(p.uri),
     }));
-    if (customScenes.length === 0) return HERO_SCENES;
+
+    const baseScenes = profileScene ? [profileScene] : HERO_SCENES;
+    if (customScenes.length === 0) return baseScenes;
+    if (profileScene) return [profileScene, ...customScenes];
     if (appPrefs.includeDefaultHeroScenes === false) return customScenes;
     return [...HERO_SCENES, ...customScenes];
-  }, [customHeroPhotos, appPrefs.includeDefaultHeroScenes]);
+  }, [activeProfile, appPrefs.includeDefaultHeroScenes, customHeroPhotos, makeMediaSource]);
 
   const [sceneIndex, setSceneIndex] = useState<number>(() =>
     appPrefs.heroSceneIndex !== null && appPrefs.heroSceneIndex !== undefined
@@ -209,16 +241,17 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
     [handleStepScene]
   );
 
-  const batteryPct = Math.max(0, Math.min(100, toInt(getEntity(ENTITIES.batteryTotal)?.state, 85)));
-  const powerW = toInt(getEntity(ENTITIES.powerTotal)?.state, 0);
-  const currentA = toFloat(getEntity(ENTITIES.currentTotal)?.state, 0);
+  const batteryPct = Math.max(0, Math.min(100, toInt(getEntityByKey('batteryTotal')?.state, 0)));
+  const powerW = toInt(getEntityByKey('powerTotal')?.state, 0);
+  const currentA = toFloat(getEntityByKey('currentTotal')?.state, 0);
   const cabinTemp = cabinTemps.average;
-  const outriggerExtended = getEntity(ENTITIES.doorContact)?.state === 'on';
-  const freezeGuardOn = getEntity(ENTITIES.d2FreezeGuard)?.state === 'on';
-  const freezeStartTemp = toInt(getEntity(ENTITIES.d2FreezeStartTemp)?.state, 3);
-  const freezeStopTemp = toInt(getEntity(ENTITIES.d2FreezeStopTemp)?.state, 12);
-  const freezeMinBat = toInt(getEntity(ENTITIES.d2FreezeMinBattery)?.state, 30);
-  const d2Heating = getEntity(ENTITIES.d2Heating)?.state === 'on';
+  const outriggerExtended =
+    features.zigbeeSensors.outrigger && getEntityByKey('doorContact')?.state === 'on';
+  const freezeGuardOn = features.d2Can && getEntityByKey('d2FreezeGuard')?.state === 'on';
+  const freezeStartTemp = toInt(getEntityByKey('d2FreezeStartTemp')?.state, 3);
+  const freezeStopTemp = toInt(getEntityByKey('d2FreezeStopTemp')?.state, 12);
+  const freezeMinBat = toInt(getEntityByKey('d2FreezeMinBattery')?.state, 30);
+  const d2Heating = features.d2Can && getEntityByKey('d2Heating')?.state === 'on';
 
   const freezeBadgeMeta = batteryPct < freezeMinBat
     ? { color: COLORS.warn, text: `동파방지 · 배터리 보호` }
@@ -226,12 +259,12 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
     ? { color: COLORS.heat, text: `동파방지 · 보일러 가동` }
     : { color: COLORS.active, text: `동파방지 · ${freezeStartTemp}°→${freezeStopTemp}°` };
 
-  const location = getEntity(ENTITIES.locationName)?.state || '경기도 화성시';
-  const shortLocation = location.split(' ').slice(-1)[0] || location;
+  const location = getEntityByKey('locationName')?.state || '';
+  const shortLocation = location ? location.split(' ').slice(-1)[0] || location : '위치 미설정';
   const outdoorTempRaw = weatherEntity?.attributes?.temperature as number | string | undefined;
   const outdoorTemp = outdoorTempRaw !== undefined ? toInt(outdoorTempRaw, 12) : null;
-  const sunriseIso = getEntity(ENTITIES.sunNextRising)?.state;
-  const sunsetIso = getEntity(ENTITIES.sunNextSetting)?.state;
+  const sunriseIso = getEntityByKey('sunNextRising')?.state;
+  const sunsetIso = getEntityByKey('sunNextSetting')?.state;
   const sunrise = formatIsoTimeHHMM(sunriseIso);
   const sunset = formatIsoTimeHHMM(sunsetIso);
   const sunriseMs = sunriseIso ? new Date(sunriseIso).getTime() : Number.NaN;
@@ -240,13 +273,14 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
     Number.isFinite(sunriseMs) && (!Number.isFinite(sunsetMs) || sunriseMs < sunsetMs);
   const precipBadge = getPrecipitationBadge(weatherEntity?.state);
 
-  const pack1Charging = getEntity(ENTITIES.batteryPack1Charging)?.state === 'on';
-  const pack2Charging = getEntity(ENTITIES.batteryPack2Charging)?.state === 'on';
+  const pack1Charging = features.bms && getEntityByKey('batteryPack1Charging')?.state === 'on';
+  const pack2Charging =
+    features.bms && features.bmsPackCount >= 2 && getEntityByKey('batteryPack2Charging')?.state === 'on';
   const isCharging = powerW > 5 || pack1Charging || pack2Charging;
 
   const powerSign = powerW > 0 ? '+' : '';
-  const remainingAh = Math.round((1200 * batteryPct) / 100).toLocaleString('ko-KR');
-  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA);
+  const remainingAh = Math.round((batteryCapacityAh * batteryPct) / 100).toLocaleString('ko-KR');
+  const runtime = estimateBatteryRuntime(batteryPct, powerW, currentA, batteryCapacityAh);
 
   const nextSunSummary =
     isNextSunrise && sunrise !== '—'
@@ -267,10 +301,10 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
 
   const thirdMetric = useMemo(() => {
     if (thirdMetricMode === 'overnight') {
-      const currentAh = (1200 * batteryPct) / 100;
+      const currentAh = (batteryCapacityAh * batteryPct) / 100;
       if (powerW < -5) {
         const drawAmps = Math.abs(currentA) > 0.2 ? Math.abs(currentA) : Math.abs(powerW) / 13.2;
-        const projected = Math.max(0, Math.round(((currentAh - drawAmps * 8) / 1200) * 100));
+        const projected = Math.max(0, Math.round(((currentAh - drawAmps * 8) / batteryCapacityAh) * 100));
         return {
           label: '8시간 뒤',
           value: `약 ${projected}%`,
@@ -281,7 +315,7 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
       }
       if (powerW > 5) {
         const chargeAmps = Math.abs(currentA) > 0.2 ? Math.abs(currentA) : Math.abs(powerW) / 13.2;
-        const projected = Math.min(100, Math.round(((currentAh + chargeAmps * 8) / 1200) * 100));
+        const projected = Math.min(100, Math.round(((currentAh + chargeAmps * 8) / batteryCapacityAh) * 100));
         return {
           label: '8시간 뒤',
           value: projected >= 100 ? '만충' : `약 ${projected}%`,
@@ -365,6 +399,7 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
       valueColor,
     };
   }, [
+    batteryCapacityAh,
     batteryPct,
     currentA,
     isNextSunrise,
@@ -463,7 +498,7 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
           <View style={styles.titleRow}>
             <View style={styles.nameStatusGroup}>
               <Text style={[styles.vehicleName, density === 'dense' && styles.vehicleNameDense]}>
-                {appPrefs.vehicleName || '데구리'}
+                {activeProfile?.name || appPrefs.vehicleName || '캠핑카'}
               </Text>
               {Boolean(appPrefs.licensePlate) && (
                 <View style={styles.plateBadge} accessibilityLabel={`차량 번호 ${appPrefs.licensePlate}`}>
@@ -583,6 +618,17 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
           )}
 
           <View style={styles.sceneControlsRow}>
+            {features.campinkController && (
+              <Pressable
+                onPress={() => void runControllerSync()}
+                accessibilityRole="button"
+                accessibilityLabel="캠핑크 컨트롤러 상태 동기화"
+                style={({ pressed }) => [styles.scenePill, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="refresh" size={12} color={COLORS.pillActiveBg} />
+                <Text style={styles.sceneLabel}>동기화</Text>
+              </Pressable>
+            )}
             {onOpenHeroPhotos && (
               <Pressable
                 onPress={onOpenHeroPhotos}
@@ -756,7 +802,7 @@ export const VehicleHero: React.FC<VehicleHeroProps> = ({
       <HistoryChartModal
         visible={homeChart !== null}
         title={homeChart === 'climate' ? '실내 온습도 추이' : '배터리 추이'}
-        seriesList={homeChart === 'climate' ? CLIMATE_HISTORY_SERIES : BATTERY_HISTORY_SERIES}
+        seriesList={homeChart === 'climate' ? climateHistorySeries : batteryHistorySeries}
         onClose={() => setHomeChart(null)}
       />
     </View>

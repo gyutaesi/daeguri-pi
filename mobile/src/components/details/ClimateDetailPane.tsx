@@ -7,7 +7,7 @@ import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
 import { ENTITIES } from '../../types/ha';
 import { isD2Fault } from '../../utils/alerts';
 import { formatCountdown, hvacModeLabel, toInt } from '../../utils/format';
-import { CLIMATE_HISTORY_SERIES } from '../../utils/historySeries';
+import { buildClimateHistorySeries } from '../../utils/historySeries';
 import { HistoryChartModal } from '../HistoryChartModal';
 import { ToggleSwitch } from '../ToggleSwitch';
 
@@ -25,6 +25,10 @@ interface DetailPaneProps {
 export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
   const {
     getEntity,
+    getEntityByKey,
+    features,
+    entityOverrides,
+    resolveEntity,
     cabinTemps,
     weatherEntity,
     toggleEntity,
@@ -36,25 +40,29 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
   } = useCampink();
   const [chartOpen, setChartOpen] = useState(false);
 
+  const climateHistorySeries = buildClimateHistorySeries(features, entityOverrides);
+  const d2FallbackId = resolveEntity('d2FallbackSwitch');
+  const d2FallbackOn = Boolean(d2FallbackId && getEntity(d2FallbackId)?.state === 'on');
+
   // D2 Heater CAN entities
-  const connected = getEntity(ENTITIES.d2Connected)?.state === 'on';
-  const heating = getEntity(ENTITIES.d2Heating)?.state === 'on';
-  const heaterState = getEntity(ENTITIES.d2State)?.state ?? 'IDLE';
-  const fault = getEntity(ENTITIES.d2Fault)?.state ?? '00 (정상)';
-  const command = getEntity(ENTITIES.d2Command)?.state ?? '—';
+  const connected = getEntityByKey('d2Connected')?.state === 'on';
+  const heating = getEntityByKey('d2Heating')?.state === 'on';
+  const heaterState = getEntityByKey('d2State')?.state ?? 'IDLE';
+  const fault = getEntityByKey('d2Fault')?.state ?? '00 (정상)';
+  const command = getEntityByKey('d2Command')?.state ?? '—';
   const roomTemp = cabinTemps.average;
-  const d2Target = toInt(getEntity(ENTITIES.d2TargetTemp)?.state, 23);
-  const controllerTemp = toInt(getEntity(ENTITIES.d2HeaterTemp)?.state, 28);
-  const ledOn = getEntity(ENTITIES.d2StatusLed)?.state === 'on';
+  const d2Target = toInt(getEntityByKey('d2TargetTemp')?.state, 23);
+  const controllerTemp = toInt(getEntityByKey('d2HeaterTemp')?.state, 28);
+  const ledOn = getEntityByKey('d2StatusLed')?.state === 'on';
   const isLocked = d2LockRemainingSec > 0;
   const hasFault = connected && isD2Fault(fault);
 
   // Freeze protection automation entities
-  const freezeGuardOn = getEntity(ENTITIES.d2FreezeGuard)?.state === 'on';
-  const freezeStartTemp = toInt(getEntity(ENTITIES.d2FreezeStartTemp)?.state, 3);
-  const freezeStopTemp = toInt(getEntity(ENTITIES.d2FreezeStopTemp)?.state, 12);
-  const freezeMinBat = toInt(getEntity(ENTITIES.d2FreezeMinBattery)?.state, 30);
-  const batteryPct = toInt(getEntity(ENTITIES.batteryTotal)?.state, 85);
+  const freezeGuardOn = getEntityByKey('d2FreezeGuard')?.state === 'on';
+  const freezeStartTemp = toInt(getEntityByKey('d2FreezeStartTemp')?.state, 3);
+  const freezeStopTemp = toInt(getEntityByKey('d2FreezeStopTemp')?.state, 12);
+  const freezeMinBat = toInt(getEntityByKey('d2FreezeMinBattery')?.state, 30);
+  const batteryPct = toInt(getEntityByKey('batteryTotal')?.state, 85);
 
   const indoorTemps = [cabinTemps.livingTemp, cabinTemps.bunkerTemp].filter(
     (v): v is number => v !== null
@@ -97,11 +105,13 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
     ? { color: COLORS.active, bg: COLORS.activeSoft, text: `가동 기준 도달 (${minIndoorTemp}°)` }
     : { color: COLORS.ok, bg: COLORS.okSoft, text: `감시 중 · 최저 ${minIndoorTemp}°` };
 
-  // AC entities (requires 2K inverter power)
-  const ac = getEntity(ENTITIES.climateAc);
+  // AC entities (requires 2K inverter only when controller + 2K inverter entity exist)
+  const ac = getEntityByKey('climateAc');
   const acMode = ac?.state ?? 'off';
   const acTarget = toInt(ac?.attributes?.temperature as number | undefined, 22);
-  const inverter2kOn = getEntity(ENTITIES.switchInverter2k)?.state === 'on';
+  const inv2kEntity = features.campinkController ? getEntityByKey('switchInverter2k') : undefined;
+  const requiresInverter2k = Boolean(inv2kEntity);
+  const inverter2kOn = !requiresInverter2k || inv2kEntity?.state === 'on';
 
   return (
     <View style={styles.container}>
@@ -138,22 +148,28 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           <Text style={styles.heroSub}>실내 평균</Text>
         </View>
 
-        <View style={styles.sensorStrip}>
-          <View style={styles.sensorPill}>
-            <Text style={styles.sensorName}>거실</Text>
-            <Text style={styles.sensorVal}>
-              {cabinTemps.livingTemp !== null ? `${cabinTemps.livingTemp}°` : '—'}
-              {cabinTemps.livingHumidity !== null ? ` · ${cabinTemps.livingHumidity}%` : ''}
-            </Text>
+        {(features.zigbeeSensors.livingTemp || features.zigbeeSensors.bunkerTemp) && (
+          <View style={styles.sensorStrip}>
+            {features.zigbeeSensors.livingTemp && (
+              <View style={styles.sensorPill}>
+                <Text style={styles.sensorName}>거실</Text>
+                <Text style={styles.sensorVal}>
+                  {cabinTemps.livingTemp !== null ? `${cabinTemps.livingTemp}°` : '—'}
+                  {cabinTemps.livingHumidity !== null ? ` · ${cabinTemps.livingHumidity}%` : ''}
+                </Text>
+              </View>
+            )}
+            {features.zigbeeSensors.bunkerTemp && (
+              <View style={styles.sensorPill}>
+                <Text style={styles.sensorName}>벙커</Text>
+                <Text style={styles.sensorVal}>
+                  {cabinTemps.bunkerTemp !== null ? `${cabinTemps.bunkerTemp}°` : '—'}
+                  {cabinTemps.bunkerHumidity !== null ? ` · ${cabinTemps.bunkerHumidity}%` : ''}
+                </Text>
+              </View>
+            )}
           </View>
-          <View style={styles.sensorPill}>
-            <Text style={styles.sensorName}>벙커</Text>
-            <Text style={styles.sensorVal}>
-              {cabinTemps.bunkerTemp !== null ? `${cabinTemps.bunkerTemp}°` : '—'}
-              {cabinTemps.bunkerHumidity !== null ? ` · ${cabinTemps.bunkerHumidity}%` : ''}
-            </Text>
-          </View>
-        </View>
+        )}
 
         {showCondensationHint && (
           <View style={styles.condensationBanner}>
@@ -165,8 +181,9 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
         )}
       </View>
 
-      {/* Section 1: Boiler (CAN) */}
-      <View style={styles.surface}>
+      {/* Section 1: Boiler (CAN or Fallback Switch) */}
+      {features.d2Can ? (
+        <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleGroup}>
             <MaterialCommunityIcons
@@ -282,9 +299,32 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           </Text>
         </Pressable>
       </View>
+      ) : d2FallbackId ? (
+        <View style={styles.surface}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleGroup}>
+              <MaterialCommunityIcons
+                name="fire"
+                size={18}
+                color={d2FallbackOn ? COLORS.heat : COLORS.textSecondary}
+              />
+              <Text style={styles.sectionTitle}>히터 전원</Text>
+            </View>
+            <ToggleSwitch
+              value={d2FallbackOn}
+              onValueChange={() => toggleEntity(d2FallbackId, 'switch')}
+              activeColor={COLORS.heat}
+            />
+          </View>
+          <Text style={styles.freezeFootnote}>
+            D2 CAN 모니터가 비활성화되어 폴백 스위치({d2FallbackId})로 제어합니다.
+          </Text>
+        </View>
+      ) : null}
 
       {/* Section 2: Freeze Protection Automation */}
-      <View style={styles.surface}>
+      {features.d2Can && (
+        <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleGroup}>
             <MaterialCommunityIcons
@@ -383,9 +423,11 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           가동·정지 간격 최소 5°C(권장 9°C)와 15분 재점화 쿨다운, CO 경보·5분 보호 잠금이 함께 적용됩니다.
         </Text>
       </View>
+      )}
 
       {/* Section 3: Air Conditioner */}
-      <View style={styles.surface}>
+      {features.aircon && (
+        <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleGroup}>
             <MaterialCommunityIcons
@@ -404,29 +446,31 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
             <Text style={styles.sectionTitle}>에어컨</Text>
           </View>
           <View style={styles.acHeaderRight}>
-            <View
-              style={[
-                styles.pill,
-                {
-                  backgroundColor: inverter2kOn ? COLORS.okSoft : COLORS.warnSoft,
-                },
-              ]}
-            >
+            {requiresInverter2k && (
               <View
                 style={[
-                  styles.dot,
-                  { backgroundColor: inverter2kOn ? COLORS.ok : COLORS.warn },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.pillText,
-                  { color: inverter2kOn ? COLORS.ok : COLORS.warn },
+                  styles.pill,
+                  {
+                    backgroundColor: inverter2kOn ? COLORS.okSoft : COLORS.warnSoft,
+                  },
                 ]}
               >
-                {inverter2kOn ? '2K 인버터 ON' : '2K 인버터 꺼짐'}
-              </Text>
-            </View>
+                <View
+                  style={[
+                    styles.dot,
+                    { backgroundColor: inverter2kOn ? COLORS.ok : COLORS.warn },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: inverter2kOn ? COLORS.ok : COLORS.warn },
+                  ]}
+                >
+                  {inverter2kOn ? '2K 인버터 ON' : '2K 인버터 꺼짐'}
+                </Text>
+              </View>
+            )}
             <Text style={styles.acStatusText}>{hvacModeLabel(acMode)}</Text>
           </View>
         </View>
@@ -524,11 +568,12 @@ export const ClimateDetailPane: React.FC<DetailPaneProps> = ({ onBack }) => {
           })}
         </View>
       </View>
+      )}
 
       <HistoryChartModal
         visible={chartOpen}
         title="실내 온습도 추이"
-        seriesList={CLIMATE_HISTORY_SERIES}
+        seriesList={climateHistorySeries}
         onClose={() => setChartOpen(false)}
       />
     </View>

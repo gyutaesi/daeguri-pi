@@ -4,7 +4,7 @@ import { Pressable } from '../ui/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
-import { ENTITIES, SENSOR_BATTERIES } from '../../types/ha';
+import { ENTITIES } from '../../types/ha';
 import { formatIsoTimeHHMM, toInt, weatherLabel } from '../../utils/format';
 import { ToggleSwitch } from '../ToggleSwitch';
 
@@ -16,6 +16,9 @@ interface SystemDetailPaneProps {
 export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettings, onBack }) => {
   const {
     getEntity,
+    getEntityByKey,
+    features,
+    sensorBatteries,
     cabinTemps,
     settings,
     status,
@@ -27,7 +30,8 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
     setInputNumber,
   } = useCampink();
 
-  const piCpu = toInt(getEntity(ENTITIES.piCpuTemp)?.state, 46);
+  const piCpuRaw = getEntityByKey('piCpuTemp')?.state;
+  const piCpu = piCpuRaw !== undefined ? toInt(piCpuRaw, 0) : null;
   const electricTemp = cabinTemps.electricRoomTemp;
   const electricHum = cabinTemps.electricRoomHumidity;
   const electricColor =
@@ -40,10 +44,10 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
       : COLORS.ok;
 
   // Electrical room ventilation fan & auto-cooling entities
-  const fanOn = getEntity(ENTITIES.electricRoomFan)?.state === 'on';
-  const fanAutoOn = getEntity(ENTITIES.electricRoomFanAuto)?.state === 'on';
-  const fanStartTemp = toInt(getEntity(ENTITIES.electricRoomFanStartTemp)?.state, 35);
-  const fanStopTemp = toInt(getEntity(ENTITIES.electricRoomFanStopTemp)?.state, 30);
+  const fanOn = getEntityByKey('electricRoomFan')?.state === 'on';
+  const fanAutoOn = getEntityByKey('electricRoomFanAuto')?.state === 'on';
+  const fanStartTemp = toInt(getEntityByKey('electricRoomFanStartTemp')?.state, 35);
+  const fanStopTemp = toInt(getEntityByKey('electricRoomFanStopTemp')?.state, 30);
 
   const adjustFanStart = (delta: number) => {
     const next = Math.max(25, Math.min(45, fanStartTemp + delta));
@@ -71,12 +75,12 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
         text: electricTemp !== null ? `감시 중 · 전기실 ${electricTemp}°C` : '감시 중',
       };
 
-  const piPower = getEntity(ENTITIES.piPowerStatus)?.state ?? '정상';
-  const controllerState = getEntity(ENTITIES.controllerStatus)?.state ?? '연결됨';
-  const wifiSignal = getEntity(ENTITIES.wifiSignal)?.state;
-  const location = getEntity(ENTITIES.locationName)?.state ?? '경기도 화성시';
-  const sunrise = formatIsoTimeHHMM(getEntity(ENTITIES.sunNextRising)?.state);
-  const sunset = formatIsoTimeHHMM(getEntity(ENTITIES.sunNextSetting)?.state);
+  const piPower = getEntityByKey('piPowerStatus')?.state ?? '—';
+  const controllerState = getEntityByKey('controllerStatus')?.state ?? '—';
+  const wifiSignal = getEntityByKey('wifiSignal')?.state;
+  const location = getEntityByKey('locationName')?.state || '미설정';
+  const sunrise = formatIsoTimeHHMM(getEntityByKey('sunNextRising')?.state);
+  const sunset = formatIsoTimeHHMM(getEntityByKey('sunNextSetting')?.state);
   const outdoorTempRaw = weatherEntity?.attributes?.temperature as number | string | undefined;
   const outdoorTemp = outdoorTempRaw !== undefined ? `${toInt(outdoorTempRaw, 11)}°C` : '—';
 
@@ -139,27 +143,36 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
             </Text>
           </View>
           <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>라즈베리파이 CPU</Text>
-            <Text style={[styles.infoVal, { color: piCpu >= 70 ? COLORS.warn : COLORS.ok }]}>
-              {piCpu}°C
+            <Text style={styles.infoKey}>호스트 CPU</Text>
+            <Text
+              style={[
+                styles.infoVal,
+                { color: piCpu === null ? COLORS.textMuted : piCpu >= 70 ? COLORS.warn : COLORS.ok },
+              ]}
+            >
+              {piCpu !== null ? `${piCpu}°C` : '—'}
             </Text>
           </View>
+          {features.zigbeeSensors.electricRoom && (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoKey}>전기실 온도</Text>
+              <Text style={[styles.infoVal, { color: electricColor }]}>
+                {electricTemp !== null
+                  ? `${electricTemp}°C${electricHum !== null ? ` · ${electricHum}%` : ''}`
+                  : '—'}
+              </Text>
+            </View>
+          )}
           <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>전기실 온도</Text>
-            <Text style={[styles.infoVal, { color: electricColor }]}>
-              {electricTemp !== null
-                ? `${electricTemp}°C${electricHum !== null ? ` · ${electricHum}%` : ''}`
-                : '—'}
-            </Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>라즈베리파이 전원</Text>
+            <Text style={styles.infoKey}>호스트 전원</Text>
             <Text style={styles.infoVal}>{piPower}</Text>
           </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>캠핑크 컨트롤러</Text>
-            <Text style={styles.infoVal}>{controllerState}</Text>
-          </View>
+          {features.campinkController && (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoKey}>캠핑크 컨트롤러</Text>
+              <Text style={styles.infoVal}>{controllerState}</Text>
+            </View>
+          )}
           <View style={styles.infoRowLast}>
             <Text style={styles.infoKey}>Wi-Fi 신호 세기</Text>
             <Text style={styles.infoVal}>{wifiSignal ? `${wifiSignal} dBm` : '—'}</Text>
@@ -168,6 +181,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
       </View>
 
       {/* Card 2: Electrical Room Ventilation Fan Automation */}
+      {features.zigbeeSensors.electricRoomFan && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.titleGroup}>
@@ -261,6 +275,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
           가동·정지 간격 최소 3°C(권장 5°C)를 유지합니다. ESP32 팬 연동 시 설정 온도에 맞춰 자동 동작합니다.
         </Text>
       </View>
+      )}
 
       {/* Card 3: Location, Weather & Sun */}
       <View style={styles.surface}>
@@ -274,7 +289,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
             style={({ pressed }) => [styles.actionPill, pressed && styles.pressed]}
           >
             <MaterialCommunityIcons name="crosshairs-gps" size={14} color={COLORS.textSecondary} />
-            <Text style={styles.actionPillText}>폴드8 위치 갱신</Text>
+            <Text style={styles.actionPillText}>현재 위치 갱신</Text>
           </Pressable>
         </View>
 
@@ -299,6 +314,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
       </View>
 
       {/* Card 4: Wireless Sensor Batteries */}
+      {sensorBatteries.length > 0 && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.titleGroup}>
@@ -321,11 +337,11 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
         )}
 
         <View style={styles.infoList}>
-          {SENSOR_BATTERIES.map((item, idx) => {
+          {sensorBatteries.map((item, idx) => {
             const raw = getEntity(item.entityId)?.state;
             const pct = raw !== undefined ? toInt(raw, -1) : -1;
             const isLow = pct >= 0 && pct <= 15;
-            const isLast = idx === SENSOR_BATTERIES.length - 1;
+            const isLast = idx === sensorBatteries.length - 1;
             return (
               <View key={item.entityId} style={isLast ? styles.infoRowLast : styles.infoRow}>
                 <Text style={styles.infoKey}>{item.label}</Text>
@@ -342,6 +358,7 @@ export const SystemDetailPane: React.FC<SystemDetailPaneProps> = ({ onOpenSettin
           })}
         </View>
       </View>
+      )}
     </View>
   );
 };

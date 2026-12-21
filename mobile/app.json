@@ -3,7 +3,7 @@
     "name": "데구리",
     "slug": "daeguri-campink",
     "scheme": "daeguri",
-    "version": "1.0.10",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     "android": {
       "package": "com.daeguri.campink",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "backgroundColor": "#161718",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -78,6 +78,16 @@
               "previewImage": "./assets/icon.png"
             }
           ]
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "차량 연결 설정 QR 코드를 스캔하기 위해 카메라 접근 권한이 필요합니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
         }
       ]
     ],

@@ -13,7 +13,6 @@ import { useCampink } from '../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
 import {
   SCENARIO_ICON_OPTIONS,
-  SCENARIO_TARGETS,
   ScenarioActionValue,
   ScenarioItem,
 } from '../types/ha';
@@ -29,7 +28,7 @@ export const ScenarioEditorModal: React.FC<ScenarioEditorModalProps> = ({
   editingScenario,
   onClose,
 }) => {
-  const { upsertScenario, deleteScenario } = useCampink();
+  const { upsertScenario, deleteScenario, scenarioTargets } = useCampink();
   const [name, setName] = useState('');
   const [icon, setIcon] = useState(SCENARIO_ICON_OPTIONS[0]);
   const [actions, setActions] = useState<Record<string, ScenarioActionValue>>({});
@@ -140,10 +139,10 @@ export const ScenarioEditorModal: React.FC<ScenarioEditorModalProps> = ({
             <View style={styles.field}>
               <Text style={styles.fieldLabel}>기기별 동작 (유지 / 켜기 / 끄기)</Text>
               <View style={styles.targetList}>
-                {SCENARIO_TARGETS.map((target, idx) => {
+                {scenarioTargets.map((target, idx) => {
                   const rawAction = actions[target.entityId] as ScenarioActionValue | undefined;
                   const current: 'ignore' | 'on' | 'off' = rawAction ?? 'ignore';
-                  const isLast = idx === SCENARIO_TARGETS.length - 1;
+                  const isLast = idx === scenarioTargets.length - 1;
                   return (
                     <View
                       key={target.entityId}
