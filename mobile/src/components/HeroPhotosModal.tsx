@@ -30,6 +30,7 @@ export const HeroPhotosModal: React.FC<HeroPhotosModalProps> = ({ visible, onClo
     reorderCustomHeroPhoto,
     appPrefs,
     updateAppPrefs,
+    makeMediaSource,
     showToast,
   } = useCampink();
   const [pickingMode, setPickingMode] = useState<'crop' | 'multi' | null>(null);
@@ -96,8 +97,11 @@ export const HeroPhotosModal: React.FC<HeroPhotosModalProps> = ({ visible, onClo
 
   const handleAddUrl = async () => {
     const trimmed = urlDraft.trim();
-    if (!trimmed || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
-      showToast('http:// 또는 https:// 이미지 주소를 입력해 주세요.');
+    if (
+      !trimmed ||
+      (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('/'))
+    ) {
+      showToast('/local/... 또는 http(s):// 이미지 주소를 입력해 주세요.');
       return;
     }
     const label = labelDraft.trim();
@@ -223,7 +227,11 @@ export const HeroPhotosModal: React.FC<HeroPhotosModalProps> = ({ visible, onClo
                 const hasLabel = photo.label.trim().length > 0;
                 return (
                   <View key={photo.id} style={styles.photoCard}>
-                    <Image source={{ uri: photo.uri }} style={styles.thumb} resizeMode="cover" />
+                    <Image
+                      source={makeMediaSource(photo.uri)}
+                      style={styles.thumb}
+                      resizeMode="cover"
+                    />
                     {isEditing ? (
                       <View style={styles.editRow}>
                         <TextInput
@@ -336,7 +344,7 @@ export const HeroPhotosModal: React.FC<HeroPhotosModalProps> = ({ visible, onClo
               <TextInput
                 value={urlDraft}
                 onChangeText={setUrlDraft}
-                placeholder="https://... 이미지 URL"
+                placeholder="/local/vehicle.jpg 또는 https://..."
                 placeholderTextColor={COLORS.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}

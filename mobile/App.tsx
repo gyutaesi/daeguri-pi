@@ -3,7 +3,9 @@ import {
   BackHandler,
   Linking,
   Platform,
+  RefreshControl,
   ScrollView,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -12,6 +14,7 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { CampinkProvider, useCampink } from './src/context/CampinkContext';
+import { subscribeNotificationResponses } from './src/services/pushNotifications';
 import { TopBar } from './src/components/TopBar';
 import { VehicleHero } from './src/components/VehicleHero';
 import { QuickControlsRow } from './src/components/QuickControlsRow';
@@ -21,33 +24,62 @@ import { ClimateDetailPane } from './src/components/details/ClimateDetailPane';
 import { PowerDetailPane } from './src/components/details/PowerDetailPane';
 import { SecurityDetailPane } from './src/components/details/SecurityDetailPane';
 import { SystemDetailPane } from './src/components/details/SystemDetailPane';
-import { SettingsModal } from './src/components/SettingsModal';
+import { SettingsModal, SettingsTab } from './src/components/SettingsModal';
 import { AppSettingsModal } from './src/components/AppSettingsModal';
 import { NotificationCenterModal } from './src/components/NotificationCenterModal';
 import { HeroPhotosModal } from './src/components/HeroPhotosModal';
+import { OnboardingScreen } from './src/components/OnboardingScreen';
+import { ConfirmDialog } from './src/components/ui/ConfirmDialog';
 import { COLORS, FOLD_BREAKPOINT, RADIUS, SPACING } from './src/theme/tokens';
 import { PreviewMode } from './src/types/ha';
 import { AlertSection } from './src/types/alerts';
+import { hasAnyClimateFeature, hasAnySecurityFeature } from './src/utils/entityResolver';
 
 const DashboardScreen: React.FC = () => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { toast, appPrefs, scrollLocked } = useCampink();
+  const {
+    initialized,
+    needsOnboarding,
+    features,
+    entityOverrides,
+    toast,
+    appPrefs,
+    scrollLocked,
+    runControllerSync,
+    enterDemoModeProfile,
+    confirmDialog,
+    dismissConfirmDialog,
+  } = useCampink();
+  const [refreshing, setRefreshing] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('auto');
   const [selectedSection, setSelectedSection] = useState<DetailSection>(appPrefs.defaultSection);
   const [foldedDetail, setFoldedDetail] = useState<DetailSection | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [haSettingsOpen, setHaSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('connection');
+  const [settingsOpenScanner, setSettingsOpenScanner] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [quickEditorOpen, setQuickEditorOpen] = useState(false);
   const [heroPhotosOpen, setHeroPhotosOpen] = useState(false);
   const [pendingMediaPath, setPendingMediaPath] = useState<string | null>(null);
-  const [leftViewportH, setLeftViewportH] = useState(0);
-  const [leftContentH, setLeftContentH] = useState(0);
 
   useEffect(() => {
     setSelectedSection(appPrefs.defaultSection);
   }, [appPrefs.defaultSection]);
+
+  // Ensure selectedSection stays valid when optional features are toggled off
+  useEffect(() => {
+    const climateEnabled = hasAnyClimateFeature(features, entityOverrides);
+    const securityEnabled = hasAnySecurityFeature(features);
+    if (selectedSection === 'climate' && !climateEnabled) {
+      setSelectedSection('power');
+    } else if (selectedSection === 'security' && !securityEnabled) {
+      setSelectedSection('power');
+    }
+    if (foldedDetail === 'climate' && !climateEnabled) setFoldedDetail(null);
+    if (foldedDetail === 'security' && !securityEnabled) setFoldedDetail(null);
+  }, [entityOverrides, features, foldedDetail, selectedSection]);
 
   const isUnfolded =
     previewMode === 'unfolded'
@@ -97,6 +129,12 @@ const DashboardScreen: React.FC = () => {
     return () => sub.remove();
   }, [handleDeepLink]);
 
+  // Open target section when the user taps a Daeguri OS push notification
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    return subscribeNotificationResponses(handleDeepLink);
+  }, [handleDeepLink]);
+
   // Support Android OS back gesture/button when inside a folded detail screen
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -111,9 +149,6 @@ const DashboardScreen: React.FC = () => {
   }, [isUnfolded, foldedDetail]);
 
   const isForcedFoldedOnWide = Platform.OS === 'web' && previewMode === 'folded' && width >= FOLD_BREAKPOINT;
-  // Never let a few pixels of native font-metric overflow create a tiny vertical scroll
-  // in the unfolded left hub. Only enable scrolling when content genuinely exceeds the viewport.
-  const allowLeftScroll = leftViewportH > 0 && leftContentH - leftViewportH > 12;
 
   const handleSelectSection = (section: DetailSection) => {
     setSelectedSection(section);
@@ -122,8 +157,10 @@ const DashboardScreen: React.FC = () => {
     }
   };
 
-  const openConnectionSettings = () => {
+  const openConnectionSettings = (tab: SettingsTab = 'connection', openScanner = false) => {
     setAppSettingsOpen(false);
+    setSettingsInitialTab(tab);
+    setSettingsOpenScanner(openScanner);
     setHaSettingsOpen(true);
   };
 
@@ -138,7 +175,38 @@ const DashboardScreen: React.FC = () => {
       case 'power':
         return <PowerDetailPane onBack={onBack} />;
       case 'security':
-        return (
+        if (!initialized) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { paddingTop: topSafeInset }]} edges={['left', 'right', 'bottom']}>
+        <StatusBar style="light" />
+      </SafeAreaView>
+    );
+  }
+
+  if (needsOnboarding) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { paddingTop: topSafeInset }]} edges={['left', 'right', 'bottom']}>
+        <StatusBar style="light" />
+        <OnboardingScreen
+          onScanQr={() => openConnectionSettings('provisioning', true)}
+          onPasteJson={() => openConnectionSettings('provisioning', false)}
+          onManualSetup={() => openConnectionSettings('connection', false)}
+          onStartDemo={() => void enterDemoModeProfile()}
+        />
+        <SettingsModal
+          visible={haSettingsOpen}
+          onClose={() => {
+            setHaSettingsOpen(false);
+            setSettingsOpenScanner(false);
+          }}
+          initialTab={settingsInitialTab}
+          initialOpenScanner={settingsOpenScanner}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
           <SecurityDetailPane
             onBack={onBack}
             initialMediaPath={pendingMediaPath}
@@ -150,12 +218,66 @@ const DashboardScreen: React.FC = () => {
     }
   };
 
-  const isFullBleedFoldedHome = !isUnfolded && !foldedDetail && Platform.OS !== 'web';
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await runControllerSync();
+    } finally {
+      setTimeout(() => setRefreshing(false), 350);
+    }
+  }, [refreshing, runControllerSync]);
+
+  const topSafeInset =
+    Platform.OS === 'android'
+      ? Math.max(insets.top, RNStatusBar.currentHeight ?? 0)
+      : insets.top;
+
+  const makeRefreshControl = () => (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={handleRefresh}
+      tintColor={COLORS.textSecondary}
+      colors={[COLORS.ok]}
+      progressBackgroundColor={COLORS.surface}
+    />
+  );
+
+  if (!initialized) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { paddingTop: topSafeInset }]} edges={['left', 'right', 'bottom']}>
+        <StatusBar style="light" />
+      </SafeAreaView>
+    );
+  }
+
+  if (needsOnboarding) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { paddingTop: topSafeInset }]} edges={['left', 'right', 'bottom']}>
+        <StatusBar style="light" />
+        <OnboardingScreen
+          onScanQr={() => openConnectionSettings('provisioning', true)}
+          onPasteJson={() => openConnectionSettings('provisioning', false)}
+          onManualSetup={() => openConnectionSettings('connection', false)}
+          onStartDemo={() => void enterDemoModeProfile()}
+        />
+        <SettingsModal
+          visible={haSettingsOpen}
+          onClose={() => {
+            setHaSettingsOpen(false);
+            setSettingsOpenScanner(false);
+          }}
+          initialTab={settingsInitialTab}
+          initialOpenScanner={settingsOpenScanner}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView
-      style={styles.safeArea}
-      edges={isFullBleedFoldedHome ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}
+      style={[styles.safeArea, { paddingTop: topSafeInset }]}
+      edges={['left', 'right', 'bottom']}
     >
       <StatusBar style="light" />
 
@@ -167,7 +289,7 @@ const DashboardScreen: React.FC = () => {
             if (mode === 'folded') setFoldedDetail(null);
           }}
           onOpenSettings={() => setAppSettingsOpen(true)}
-          onOpenConnection={openConnectionSettings}
+          onOpenConnection={() => openConnectionSettings('connection', false)}
           effectiveUnfolded={isUnfolded}
         />
       )}
@@ -175,7 +297,7 @@ const DashboardScreen: React.FC = () => {
       {isUnfolded ? (
         <View style={styles.unfoldedOuter}>
           <View style={[styles.canvas, styles.canvasUnfolded, styles.twoColRow]}>
-            {/* Left Master Hub: Fixed in place */}
+            {/* Left Master Hub: Spacious layout with smooth scroll & pull-to-refresh */}
             <ScrollView
               style={styles.leftCol}
               contentContainerStyle={[
@@ -184,19 +306,15 @@ const DashboardScreen: React.FC = () => {
                 unfoldedDensity === 'dense' && styles.leftPaneScrollContentDense,
               ]}
               showsVerticalScrollIndicator={false}
-              scrollEnabled={allowLeftScroll && !scrollLocked}
-              bounces={false}
-              alwaysBounceVertical={false}
-              overScrollMode="never"
-              onLayout={(e) => setLeftViewportH(Math.round(e.nativeEvent.layout.height))}
-              onContentSizeChange={(_w, h) => setLeftContentH(Math.round(h))}
+              scrollEnabled={!scrollLocked}
+              refreshControl={makeRefreshControl()}
             >
               <VehicleHero
                 density={unfoldedDensity}
                 isUnfolded={true}
                 onOpenSettings={() => setAppSettingsOpen(true)}
                 onOpenNotifications={() => setNotificationsOpen(true)}
-                onOpenConnection={openConnectionSettings}
+                onOpenConnection={() => openConnectionSettings('connection', false)}
                 onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
                 onOpenClimate={() => handleSelectSection('climate')}
               />
@@ -225,6 +343,7 @@ const DashboardScreen: React.FC = () => {
               contentContainerStyle={styles.paneScrollContent}
               showsVerticalScrollIndicator={false}
               scrollEnabled={!scrollLocked}
+              refreshControl={makeRefreshControl()}
             >
               {renderDetailPane(selectedSection)}
             </ScrollView>
@@ -239,6 +358,7 @@ const DashboardScreen: React.FC = () => {
           ]}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!scrollLocked}
+          refreshControl={makeRefreshControl()}
         >
           <View
             style={[
@@ -256,10 +376,10 @@ const DashboardScreen: React.FC = () => {
               <View style={styles.homeColumn}>
                 <VehicleHero
                   isUnfolded={false}
-                  topInset={isFullBleedFoldedHome ? insets.top : 0}
+                  topInset={0}
                   onOpenSettings={() => setAppSettingsOpen(true)}
                   onOpenNotifications={() => setNotificationsOpen(true)}
-                  onOpenConnection={openConnectionSettings}
+                  onOpenConnection={() => openConnectionSettings('connection', false)}
                   onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
                   onOpenClimate={() => handleSelectSection('climate')}
                 />
@@ -292,11 +412,30 @@ const DashboardScreen: React.FC = () => {
         onOpenConnection={openConnectionSettings}
         onOpenHeroPhotos={() => setHeroPhotosOpen(true)}
       />
-      <SettingsModal visible={haSettingsOpen} onClose={() => setHaSettingsOpen(false)} />
+      <SettingsModal
+        visible={haSettingsOpen}
+        onClose={() => {
+          setHaSettingsOpen(false);
+          setSettingsOpenScanner(false);
+        }}
+        initialTab={settingsInitialTab}
+        initialOpenScanner={settingsOpenScanner}
+      />
       <NotificationCenterModal
         visible={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
         onOpenSection={handleOpenAlertSection}
+      />
+      <ConfirmDialog
+        visible={confirmDialog !== null}
+        title={confirmDialog?.title ?? ''}
+        message={confirmDialog?.message ?? ''}
+        icon={confirmDialog?.icon}
+        tone={confirmDialog?.tone}
+        confirmLabel={confirmDialog?.confirmLabel}
+        cancelLabel={confirmDialog?.cancelLabel}
+        onCancel={dismissConfirmDialog}
+        onConfirm={() => confirmDialog?.onConfirm()}
       />
       <QuickControlsModal visible={quickEditorOpen} onClose={() => setQuickEditorOpen(false)} />
       <HeroPhotosModal visible={heroPhotosOpen} onClose={() => setHeroPhotosOpen(false)} />

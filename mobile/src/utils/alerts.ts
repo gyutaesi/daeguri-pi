@@ -1,5 +1,11 @@
 import { AlertCandidate, AppAlert } from '../types/alerts';
-import { ENTITIES, EntityMap, resolveElectricRoomEntities, SENSOR_BATTERIES } from '../types/ha';
+import { ENTITIES, EntityMap, resolveElectricRoomEntities } from '../types/ha';
+import {
+  cloneDefaultFeatures,
+  EntityOverrides,
+  FeatureToggles,
+  resolveEntityId,
+} from '../types/profile';
 
 export const BATTERY_LOW_PCT = 20;
 export const PI_TEMP_HIGH_C = 70;
@@ -45,18 +51,30 @@ export function isControllerDisconnected(state?: string): boolean {
 
 export function extractAlertsFromTransition(
   prev: EntityMap,
-  next: EntityMap
+  next: EntityMap,
+  options?: {
+    features?: FeatureToggles;
+    entityOverrides?: EntityOverrides;
+    batteryCapacityAh?: number;
+  }
 ): AlertCandidate[] {
   const out: AlertCandidate[] = [];
+  const features = options?.features ?? cloneDefaultFeatures();
+  const overrides = options?.entityOverrides;
+  const capacityLabel = options?.batteryCapacityAh
+    ? `${options.batteryCapacityAh.toLocaleString('ko-KR')}Ah `
+    : '';
+  const idOf = (key: Parameters<typeof resolveEntityId>[0]) => resolveEntityId(key, overrides);
 
   const push = (c: AlertCandidate) => {
     out.push(c);
   };
 
   // 1. CO alarm binary sensor
-  {
-    const p = stateOf(prev, ENTITIES.coAlarm);
-    const n = stateOf(next, ENTITIES.coAlarm);
+  const coAlarmId = idOf('coAlarm');
+  if (features.zigbeeSensors.co && coAlarmId) {
+    const p = stateOf(prev, coAlarmId);
+    const n = stateOf(next, coAlarmId);
     if (p !== undefined && n !== undefined && p !== n) {
       if (n === 'on') {
         push({
@@ -65,7 +83,7 @@ export function extractAlertsFromTransition(
           title: 'CO 일산화탄소 경보',
           body: '즉시 환기하고 대피하세요. (CO 경보기 감지)',
           section: 'security',
-          entityId: ENTITIES.coAlarm,
+          entityId: coAlarmId,
         });
       } else if (p === 'on') {
         push({
@@ -74,16 +92,17 @@ export function extractAlertsFromTransition(
           title: 'CO 경보 해제',
           body: 'CO 농도가 정상 범위로 돌아왔습니다.',
           section: 'security',
-          entityId: ENTITIES.coAlarm,
+          entityId: coAlarmId,
         });
       }
     }
   }
 
   // 2. CO ppm numeric threshold
-  {
-    const p = parseNum(stateOf(prev, ENTITIES.coPpm));
-    const n = parseNum(stateOf(next, ENTITIES.coPpm));
+  const coPpmId = idOf('coPpm');
+  if (features.zigbeeSensors.co && coPpmId) {
+    const p = parseNum(stateOf(prev, coPpmId));
+    const n = parseNum(stateOf(next, coPpmId));
     if (p !== null && n !== null) {
       if (p <= CO_PPM_HIGH && n > CO_PPM_HIGH) {
         push({
@@ -92,7 +111,7 @@ export function extractAlertsFromTransition(
           title: `CO 농도 ${CO_PPM_HIGH}ppm 초과`,
           body: `현재 ${Math.round(n)}ppm · 창문을 열고 환기하세요.`,
           section: 'security',
-          entityId: ENTITIES.coPpm,
+          entityId: coPpmId,
         });
       } else if (p > CO_PPM_HIGH && n <= CO_PPM_HIGH) {
         push({
@@ -101,16 +120,17 @@ export function extractAlertsFromTransition(
           title: 'CO 농도 정상화',
           body: `현재 ${Math.round(n)}ppm`,
           section: 'security',
-          entityId: ENTITIES.coPpm,
+          entityId: coPpmId,
         });
       }
     }
   }
 
   // 3. Outrigger / door contact: off = folded, on = extended
-  {
-    const p = stateOf(prev, ENTITIES.doorContact);
-    const n = stateOf(next, ENTITIES.doorContact);
+  const outriggerId = idOf('doorContact');
+  if (features.zigbeeSensors.outrigger && outriggerId) {
+    const p = stateOf(prev, outriggerId);
+    const n = stateOf(next, outriggerId);
     if (p !== undefined && n !== undefined && p !== n) {
       if (p !== 'on' && n === 'on') {
         push({
@@ -119,7 +139,7 @@ export function extractAlertsFromTransition(
           title: '아웃트리거 펼침 감지',
           body: '출발 전 아웃트리거 접힘 상태를 확인하세요.',
           section: 'security',
-          entityId: ENTITIES.doorContact,
+          entityId: outriggerId,
         });
       } else if (p === 'on' && n !== 'on') {
         push({
@@ -128,16 +148,17 @@ export function extractAlertsFromTransition(
           title: '아웃트리거 접힘 확인',
           body: '아웃트리거가 접힌 상태입니다.',
           section: 'security',
-          entityId: ENTITIES.doorContact,
+          entityId: outriggerId,
         });
       }
     }
   }
 
   // 4. D2 heater fault code
-  {
-    const p = stateOf(prev, ENTITIES.d2Fault);
-    const n = stateOf(next, ENTITIES.d2Fault);
+  const d2FaultId = idOf('d2Fault');
+  if (features.d2Can && d2FaultId) {
+    const p = stateOf(prev, d2FaultId);
+    const n = stateOf(next, d2FaultId);
     if (p !== undefined && n !== undefined && p !== n) {
       const pFault = isD2Fault(p);
       const nFault = isD2Fault(n);
@@ -148,7 +169,7 @@ export function extractAlertsFromTransition(
           title: 'D2 히터 고장 코드 감지',
           body: `고장 코드 ${n} · 히터 상태를 확인하세요.`,
           section: 'climate',
-          entityId: ENTITIES.d2Fault,
+          entityId: d2FaultId,
         });
       } else if (pFault && !nFault) {
         push({
@@ -157,21 +178,23 @@ export function extractAlertsFromTransition(
           title: 'D2 히터 고장 해제',
           body: '히터 고장 코드가 정상으로 돌아왔습니다.',
           section: 'climate',
-          entityId: ENTITIES.d2Fault,
+          entityId: d2FaultId,
         });
       }
     }
   }
 
   // 5. D2 heating on/off (ignore unknown/unavailable transitions from CAN monitor sleep)
-  {
-    const p = stateOf(prev, ENTITIES.d2Heating);
-    const n = stateOf(next, ENTITIES.d2Heating);
+  const d2HeatingId = idOf('d2Heating');
+  if (features.d2Can && d2HeatingId) {
+    const p = stateOf(prev, d2HeatingId);
+    const n = stateOf(next, d2HeatingId);
     if (!isUnavailable(p) && !isUnavailable(n) && p !== n) {
-      const freezeOn = stateOf(next, ENTITIES.d2FreezeGuard) === 'on';
+      const freezeGuardId = idOf('d2FreezeGuard');
+      const freezeOn = freezeGuardId ? stateOf(next, freezeGuardId) === 'on' : false;
       const freezeSuffix = freezeOn ? ' (동파 방지 자동화 켜짐)' : '';
       if (p !== 'on' && n === 'on') {
-        const target = stateOf(next, ENTITIES.d2TargetTemp);
+        const target = stateOf(next, idOf('d2TargetTemp'));
         push({
           key: 'd2_heating_on',
           severity: 'info',
@@ -180,7 +203,7 @@ export function extractAlertsFromTransition(
             ? `목표 온도 ${target}°C로 난방을 시작했습니다.${freezeSuffix}`
             : `난방 가동이 시작되었습니다.${freezeSuffix}`,
           section: 'climate',
-          entityId: ENTITIES.d2Heating,
+          entityId: d2HeatingId,
         });
       } else if (p === 'on' && n !== 'on') {
         push({
@@ -189,16 +212,17 @@ export function extractAlertsFromTransition(
           title: '보일러 정지',
           body: `난방 가동이 정지되었습니다. 쿨다운 상태를 확인하세요.${freezeSuffix}`,
           section: 'climate',
-          entityId: ENTITIES.d2Heating,
+          entityId: d2HeatingId,
         });
       }
     }
   }
 
   // 7. Main battery thresholds
-  {
-    const p = parseNum(stateOf(prev, ENTITIES.batteryTotal));
-    const n = parseNum(stateOf(next, ENTITIES.batteryTotal));
+  const batteryTotalId = idOf('batteryTotal');
+  if (features.bms && batteryTotalId) {
+    const p = parseNum(stateOf(prev, batteryTotalId));
+    const n = parseNum(stateOf(next, batteryTotalId));
     if (p !== null && n !== null) {
       if (p > BATTERY_LOW_PCT && n <= BATTERY_LOW_PCT) {
         push({
@@ -207,7 +231,7 @@ export function extractAlertsFromTransition(
           title: `배터리 ${BATTERY_LOW_PCT}% 이하`,
           body: `현재 ${Math.round(n)}% · 전원 사용을 줄이거나 충전하세요.`,
           section: 'power',
-          entityId: ENTITIES.batteryTotal,
+          entityId: batteryTotalId,
         });
       } else if (p <= BATTERY_LOW_PCT && n > BATTERY_LOW_PCT) {
         push({
@@ -216,7 +240,7 @@ export function extractAlertsFromTransition(
           title: '배터리 잔량 회복',
           body: `현재 ${Math.round(n)}%`,
           section: 'power',
-          entityId: ENTITIES.batteryTotal,
+          entityId: batteryTotalId,
         });
       }
       if (p < 100 && n >= 100) {
@@ -224,73 +248,79 @@ export function extractAlertsFromTransition(
           key: 'battery_full',
           severity: 'ok',
           title: '배터리 100% 만충',
-          body: '1,200Ah 배터리가 만충 상태에 도달했습니다.',
+          body: `${capacityLabel}배터리가 만충 상태에 도달했습니다.`,
           section: 'power',
-          entityId: ENTITIES.batteryTotal,
+          entityId: batteryTotalId,
         });
       }
     }
   }
 
   // 8. Raspberry Pi CPU temperature
-  {
-    const p = parseNum(stateOf(prev, ENTITIES.piCpuTemp));
-    const n = parseNum(stateOf(next, ENTITIES.piCpuTemp));
+  const piCpuId = idOf('piCpuTemp');
+  if (piCpuId) {
+    const p = parseNum(stateOf(prev, piCpuId));
+    const n = parseNum(stateOf(next, piCpuId));
     if (p !== null && n !== null) {
       if (p < PI_TEMP_HIGH_C && n >= PI_TEMP_HIGH_C) {
         push({
           key: 'pi_temp_high',
           severity: 'danger',
-          title: `라즈베리파이 CPU ${Math.round(n)}°C`,
+          title: `호스트 CPU ${Math.round(n)}°C`,
           body: `${PI_TEMP_HIGH_C}°C 이상 · 과열 주의. 환기 상태를 확인하세요.`,
           section: 'system',
-          entityId: ENTITIES.piCpuTemp,
+          entityId: piCpuId,
         });
       } else if (p >= PI_TEMP_HIGH_C && n < PI_TEMP_HIGH_C) {
         push({
           key: 'pi_temp_ok',
           severity: 'ok',
-          title: '라즈베리파이 CPU 정상화',
+          title: '호스트 CPU 정상화',
           body: `현재 ${Math.round(n)}°C`,
           section: 'system',
-          entityId: ENTITIES.piCpuTemp,
+          entityId: piCpuId,
         });
       }
     }
   }
 
   // 8b. Electrical room temperature overheat alert (>= 40°C)
-  {
-    const electricIds = resolveElectricRoomEntities(next);
-    const p = parseNum(stateOf(prev, electricIds.temp));
-    const n = parseNum(stateOf(next, electricIds.temp));
-    if (p !== null && n !== null) {
-      if (p < ELECTRIC_ROOM_TEMP_HIGH_C && n >= ELECTRIC_ROOM_TEMP_HIGH_C) {
-        push({
-          key: 'electric_room_temp_high',
-          severity: 'danger',
-          title: `전기실 온도 ${Math.round(n)}°C`,
-          body: `${ELECTRIC_ROOM_TEMP_HIGH_C}°C 이상 · 전기실 환기 및 배기팬을 확인하세요.`,
-          section: 'system',
-          entityId: electricIds.temp,
-        });
-      } else if (p >= ELECTRIC_ROOM_TEMP_HIGH_C && n < ELECTRIC_ROOM_TEMP_HIGH_C) {
-        push({
-          key: 'electric_room_temp_ok',
-          severity: 'ok',
-          title: '전기실 온도 정상화',
-          body: `현재 ${Math.round(n)}°C`,
-          section: 'system',
-          entityId: electricIds.temp,
-        });
+  if (features.zigbeeSensors.electricRoom) {
+    const overrideTemp = overrides?.electricRoomTemp;
+    const electricTempId =
+      overrideTemp !== undefined ? overrideTemp.trim() : resolveElectricRoomEntities(next).temp;
+    if (electricTempId) {
+      const p = parseNum(stateOf(prev, electricTempId));
+      const n = parseNum(stateOf(next, electricTempId));
+      if (p !== null && n !== null) {
+        if (p < ELECTRIC_ROOM_TEMP_HIGH_C && n >= ELECTRIC_ROOM_TEMP_HIGH_C) {
+          push({
+            key: 'electric_room_temp_high',
+            severity: 'danger',
+            title: `전기실 온도 ${Math.round(n)}°C`,
+            body: `${ELECTRIC_ROOM_TEMP_HIGH_C}°C 이상 · 전기실 환기 및 배기팬을 확인하세요.`,
+            section: 'system',
+            entityId: electricTempId,
+          });
+        } else if (p >= ELECTRIC_ROOM_TEMP_HIGH_C && n < ELECTRIC_ROOM_TEMP_HIGH_C) {
+          push({
+            key: 'electric_room_temp_ok',
+            severity: 'ok',
+            title: '전기실 온도 정상화',
+            body: `현재 ${Math.round(n)}°C`,
+            section: 'system',
+            entityId: electricTempId,
+          });
+        }
       }
     }
   }
 
   // 9. Campink controller connection status
-  {
-    const p = stateOf(prev, ENTITIES.controllerStatus);
-    const n = stateOf(next, ENTITIES.controllerStatus);
+  const controllerStatusId = idOf('controllerStatus');
+  if (features.campinkController && controllerStatusId) {
+    const p = stateOf(prev, controllerStatusId);
+    const n = stateOf(next, controllerStatusId);
     if (p !== undefined && n !== undefined && p !== n) {
       const pDown = isControllerDisconnected(p);
       const nDown = isControllerDisconnected(n);
@@ -301,7 +331,7 @@ export function extractAlertsFromTransition(
           title: '캠핑크 컨트롤러 통신 끊김',
           body: '실내 조명·스위치 제어가 지연될 수 있습니다.',
           section: 'system',
-          entityId: ENTITIES.controllerStatus,
+          entityId: controllerStatusId,
         });
       } else if (pDown && !nDown) {
         push({
@@ -310,14 +340,23 @@ export function extractAlertsFromTransition(
           title: '캠핑크 컨트롤러 연결 복구',
           body: '컨트롤러 통신이 정상으로 돌아왔습니다.',
           section: 'system',
-          entityId: ENTITIES.controllerStatus,
+          entityId: controllerStatusId,
         });
       }
     }
   }
 
-  // 10. Zigbee sensor battery low
-  for (const sensor of SENSOR_BATTERIES) {
+  // 10. Zigbee sensor battery low (respect toggles & overrides)
+  const sensorBatList: { entityId: string; label: string }[] = [
+    ...(features.zigbeeSensors.co ? [{ entityId: idOf('coBattery'), label: 'CO 경보기' }] : []),
+    ...(features.zigbeeSensors.outrigger ? [{ entityId: idOf('outriggerBattery'), label: '아웃트리거' }] : []),
+    ...(features.zigbeeSensors.livingTemp ? [{ entityId: idOf('livingBattery'), label: '거실 온습도' }] : []),
+    ...(features.zigbeeSensors.bunkerTemp ? [{ entityId: idOf('bunkerBattery'), label: '벙커 온습도' }] : []),
+    ...(features.zigbeeSensors.electricRoom ? [{ entityId: idOf('electricRoomBattery'), label: '전기실 온습도' }] : []),
+    ...(features.d2Can ? [{ entityId: idOf('d2BotBattery'), label: '보일러 스위치봇' }] : []),
+  ].filter((item) => item.entityId.length > 0);
+
+  for (const sensor of sensorBatList) {
     const p = parseNum(stateOf(prev, sensor.entityId));
     const n = parseNum(stateOf(next, sensor.entityId));
     if (p === null || n === null) continue;
@@ -342,8 +381,8 @@ export function extractAlertsFromTransition(
     }
   }
 
-  // 11. CCTV motion / person detection binary sensors (Tapo, ONVIF, generic)
-  {
+  // 11. CCTV motion / person detection binary sensors (only when CCTV enabled)
+  if (features.cctv) {
     const triggered: string[] = [];
     for (const id of Object.keys(next)) {
       if (!id.startsWith('binary_sensor.')) continue;

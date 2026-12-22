@@ -40,8 +40,8 @@ export interface AppPreferences {
 }
 
 export const DEFAULT_APP_PREFS: AppPreferences = {
-  vehicleName: '데구리',
-  licensePlate: '986수 3968',
+  vehicleName: '캠핑카',
+  licensePlate: '',
   defaultSection: 'climate',
   showWeatherOnHome: true,
   thirdMetricMode: 'runtime',
@@ -166,9 +166,9 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
       vehicleName:
         typeof parsed.vehicleName === 'string' && parsed.vehicleName.trim()
           ? parsed.vehicleName.trim()
-          : '데구리',
+          : '캠핑카',
       licensePlate:
-        typeof parsed.licensePlate === 'string' ? parsed.licensePlate.trim() : '986수 3968',
+        typeof parsed.licensePlate === 'string' ? parsed.licensePlate.trim() : '',
       defaultSection:
         parsed.defaultSection && validSections.includes(parsed.defaultSection)
           ? parsed.defaultSection
@@ -200,7 +200,7 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
 export async function saveAppPreferences(prefs: AppPreferences): Promise<void> {
   await writeItem(APP_PREFS_KEY, JSON.stringify({
     ...prefs,
-    vehicleName: prefs.vehicleName.trim() || '데구리',
+    vehicleName: prefs.vehicleName.trim() || '캠핑카',
     licensePlate: prefs.licensePlate.trim(),
   }));
 }

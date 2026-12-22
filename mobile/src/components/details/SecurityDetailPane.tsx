@@ -17,12 +17,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../../context/CampinkContext';
 import {
   buildCameraProxyUrl,
-  buildHaMediaSource,
   CctvMediaItem,
   normalizeBaseUrl,
 } from '../../services/haClient';
 import { COLORS, RADIUS, SPACING } from '../../theme/tokens';
-import { ENTITIES } from '../../types/ha';
 import { toInt } from '../../utils/format';
 
 const DEMO_CAM_BG = require('../../../assets/hero-autumn.jpg');
@@ -286,20 +284,21 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
   initialMediaPath,
   onClearInitialMedia,
 }) => {
-  const { getEntity, settings, status, toggleEntity, fetchCctvMedia, fetchCameraStreamUrl } =
-    useCampink();
+  const {
+    getEntityByKey,
+    resolveEntity,
+    features,
+    settings,
+    status,
+    toggleEntity,
+    fetchCctvMedia,
+    fetchCameraStreamUrl,
+    makeMediaSource,
+  } = useCampink();
   const isDemo = settings.demoMode || !settings.token.trim();
-  const cfAccess = useMemo(
-    () => ({
-      cfAccessClientId: settings.cfAccessClientId,
-      cfAccessClientSecret: settings.cfAccessClientSecret,
-    }),
-    [settings.cfAccessClientId, settings.cfAccessClientSecret]
-  );
-  const makeMediaSource = useCallback(
-    (uri: string) => buildHaMediaSource(uri, cfAccess, settings.token, settings.haUrl),
-    [cfAccess, settings.token, settings.haUrl]
-  );
+  const cameraLiveId = resolveEntity('cameraLive');
+  const cameraPowerId = resolveEntity('cameraPower');
+  const guardModeId = resolveEntity('cctvGuardMode');
   const thumbnailUrlOf = (item: CctvMediaItem): string | undefined =>
     item.thumbnailUrl || (!item.isVideo ? item.url : undefined);
   const [tick, setTick] = useState(() => Date.now());
@@ -333,8 +332,9 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
   }, [fetchCctvMedia]);
 
   useEffect(() => {
+    if (!features.cctv) return;
     loadMedia();
-  }, [loadMedia, status]);
+  }, [features.cctv, loadMedia, status]);
 
   // Open lightbox directly when launched via HA push deep-link (daeguri://security?media=/local/cctv/...)
   useEffect(() => {
@@ -356,12 +356,13 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
     onClearInitialMedia?.();
   }, [initialMediaPath, onClearInitialMedia, settings.haUrl]);
 
-  const cameraEntity = getEntity(ENTITIES.cameraLive);
-  const cameraOn = getEntity(ENTITIES.cameraPower)?.state !== 'off';
-  const guardOn = getEntity(ENTITIES.cctvGuardMode)?.state === 'on';
-  const outriggerExtended = getEntity(ENTITIES.doorContact)?.state === 'on';
-  const coAlarm = getEntity(ENTITIES.coAlarm)?.state === 'on';
-  const coPpm = toInt(getEntity(ENTITIES.coPpm)?.state, 0);
+  const cameraEntity = features.cctv ? getEntityByKey('cameraLive') : undefined;
+  const cameraOn = features.cctv && getEntityByKey('cameraPower')?.state !== 'off';
+  const guardOn = features.cctv && getEntityByKey('cctvGuardMode')?.state === 'on';
+  const outriggerExtended =
+    features.zigbeeSensors.outrigger && getEntityByKey('doorContact')?.state === 'on';
+  const coAlarm = features.zigbeeSensors.co && getEntityByKey('coAlarm')?.state === 'on';
+  const coPpm = toInt(getEntityByKey('coPpm')?.state, 0);
 
   const [hlsUrl, setHlsUrl] = useState<string | null>(null);
   const [hlsError, setHlsError] = useState<string | null>(null);
@@ -379,7 +380,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
     let cancelled = false;
     setHlsLoading(true);
     setHlsError(null);
-    fetchCameraStreamUrl(ENTITIES.cameraLive)
+    fetchCameraStreamUrl(cameraLiveId)
       .then((url) => {
         if (cancelled) return;
         setHlsLoading(false);
@@ -399,7 +400,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [cameraOn, isDemo, status, fetchCameraStreamUrl, streamAttempt]);
+  }, [cameraLiveId, cameraOn, isDemo, status, fetchCameraStreamUrl, streamAttempt]);
 
   const useHlsStream = Boolean(cameraOn && !isDemo && hlsUrl && !hlsError);
   const hlsSource = useMemo(
@@ -438,8 +439,8 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
 
   const entityPic = cameraEntity?.attributes?.entity_picture as string | undefined;
   const liveCameraUrl =
-    cameraOn && !isDemo
-      ? buildCameraProxyUrl(settings.haUrl, ENTITIES.cameraLive, entityPic, tick)
+    features.cctv && cameraOn && !isDemo && cameraLiveId
+      ? buildCameraProxyUrl(settings.haUrl, cameraLiveId, entityPic, tick)
       : null;
 
   const nowStr = new Date().toLocaleTimeString('ko-KR', {
@@ -479,6 +480,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
       </View>
 
       {/* CCTV Live, Fullscreen Trigger, Power & Guard Controls */}
+      {features.cctv && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <View style={styles.titleGroup}>
@@ -570,7 +572,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
         {/* Camera Power + Guard Mode controls */}
         <View style={styles.controlRow}>
           <Pressable
-            onPress={() => toggleEntity(ENTITIES.cameraPower, 'switch')}
+            onPress={() => cameraPowerId && toggleEntity(cameraPowerId, 'switch')}
             style={({ pressed }) => [
               styles.controlBtn,
               cameraOn && { backgroundColor: COLORS.activeSoft, borderColor: COLORS.activeBorder },
@@ -588,7 +590,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
           </Pressable>
 
           <Pressable
-            onPress={() => toggleEntity(ENTITIES.cctvGuardMode, 'input_boolean')}
+            onPress={() => guardModeId && toggleEntity(guardModeId, 'input_boolean')}
             style={({ pressed }) => [
               styles.controlBtn,
               guardOn && { backgroundColor: COLORS.okSoft, borderColor: COLORS.okBorder },
@@ -606,8 +608,10 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
           </Pressable>
         </View>
       </View>
+      )}
 
       {/* Recent CCTV Snapshots & Clips: 2x2 preview + Full Vertical Gallery Modal */}
+      {features.cctv && (
       <View style={styles.surface}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>최근 감지 기록</Text>
@@ -681,28 +685,35 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
           </View>
         )}
       </View>
+      )}
 
       {/* Safety Telemetry */}
+      {(features.zigbeeSensors.co || features.zigbeeSensors.outrigger) && (
       <View style={styles.surface}>
         <Text style={styles.sectionTitle}>차량 안전 센서</Text>
 
         <View style={styles.infoList}>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>일산화탄소 (CO)</Text>
-            <Text
-              style={[styles.infoVal, { color: coAlarm || coPpm >= 30 ? COLORS.danger : COLORS.ok }]}
-            >
-              {coPpm} ppm · {coAlarm ? '경보' : '정상'}
-            </Text>
-          </View>
-          <View style={styles.infoRowLast}>
-            <Text style={styles.infoKey}>아웃트리거</Text>
-            <Text style={[styles.infoVal, { color: outriggerExtended ? COLORS.danger : COLORS.ok }]}>
-              {outriggerExtended ? '펼쳐짐 · 출발 전 확인' : '접힘'}
-            </Text>
-          </View>
+          {features.zigbeeSensors.co && (
+            <View style={features.zigbeeSensors.outrigger ? styles.infoRow : styles.infoRowLast}>
+              <Text style={styles.infoKey}>일산화탄소 (CO)</Text>
+              <Text
+                style={[styles.infoVal, { color: coAlarm || coPpm >= 30 ? COLORS.danger : COLORS.ok }]}
+              >
+                {coPpm} ppm · {coAlarm ? '경보' : '정상'}
+              </Text>
+            </View>
+          )}
+          {features.zigbeeSensors.outrigger && (
+            <View style={styles.infoRowLast}>
+              <Text style={styles.infoKey}>아웃트리거</Text>
+              <Text style={[styles.infoVal, { color: outriggerExtended ? COLORS.danger : COLORS.ok }]}>
+                {outriggerExtended ? '펼쳐짐 · 출발 전 확인' : '접힘'}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
+      )}
 
 
       {/* Full-Screen Live CCTV Modal */}
@@ -770,7 +781,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
 
           <View style={styles.fullLiveBottomBar}>
             <Pressable
-              onPress={() => toggleEntity(ENTITIES.cameraPower, 'switch')}
+              onPress={() => cameraPowerId && toggleEntity(cameraPowerId, 'switch')}
               style={({ pressed }) => [
                 styles.fullControlPill,
                 cameraOn && { backgroundColor: COLORS.activeSoft },
@@ -788,7 +799,7 @@ export const SecurityDetailPane: React.FC<DetailPaneProps> = ({
             </Pressable>
 
             <Pressable
-              onPress={() => toggleEntity(ENTITIES.cctvGuardMode, 'input_boolean')}
+              onPress={() => guardModeId && toggleEntity(guardModeId, 'input_boolean')}
               style={({ pressed }) => [
                 styles.fullControlPill,
                 guardOn && { backgroundColor: COLORS.okSoft },

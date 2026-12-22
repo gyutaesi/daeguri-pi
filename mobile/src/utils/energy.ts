@@ -22,9 +22,11 @@ export interface BatteryRuntimeInsight {
 export function estimateBatteryRuntime(
   batteryPct: number,
   powerW: number,
-  currentA: number
+  currentA: number,
+  capacityAh = BATTERY_CAPACITY_AH
 ): BatteryRuntimeInsight {
   const pct = Math.max(0, Math.min(100, batteryPct));
+  const nominalWh = Math.max(100, capacityAh) * BATTERY_NOMINAL_VOLTAGE;
 
   let signedPower = 0;
   if (Math.abs(powerW) >= 5) {
@@ -42,7 +44,7 @@ export function estimateBatteryRuntime(
         effectivePowerW: signedPower,
       };
     }
-    const remainingWh = ((100 - pct) / 100) * BATTERY_NOMINAL_WH;
+    const remainingWh = ((100 - pct) / 100) * nominalWh;
     const seconds = (remainingWh / signedPower) * 3600;
     return {
       mode: 'charging',
@@ -61,7 +63,7 @@ export function estimateBatteryRuntime(
         effectivePowerW: signedPower,
       };
     }
-    const remainingWh = ((pct - BATTERY_LOW_TARGET_PCT) / 100) * BATTERY_NOMINAL_WH;
+    const remainingWh = ((pct - BATTERY_LOW_TARGET_PCT) / 100) * nominalWh;
     const seconds = (remainingWh / Math.abs(signedPower)) * 3600;
     return {
       mode: 'discharging',

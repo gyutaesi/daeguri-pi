@@ -1,5 +1,5 @@
 d2_heater_safe_toggle:
-  alias: "에바스페커 D2 안전 토글 (5분 보호 잠금)"
+  alias: "에바스페커 D2 안전 토글 (5분 보호 잠금 + CAN 검증)"
   icon: mdi:fire
   mode: single
   sequence:
@@ -17,10 +17,34 @@ d2_heater_safe_toggle:
     - action: switch.turn_on
       target:
         entity_id: switch.kaempingka_hiteo
-    # 가상 가동 상태 반전
-    - action: input_boolean.toggle
+    # 실제 CAN 상태 변화가 있는지 최대 30초 대기
+    - wait_for_trigger:
+        - trigger: state
+          entity_id: binary_sensor.kaempingka_espar_d2_monitor_heater_heating
+        - trigger: state
+          entity_id: sensor.kaempingka_espar_d2_monitor_controller_command
+      timeout:
+        seconds: 30
+      continue_on_timeout: true
+    # 가상 상태를 실제 CAN 상태에 맞춤
+    - action: "input_boolean.turn_{{ 'on' if is_state('binary_sensor.kaempingka_espar_d2_monitor_heater_heating', 'on') else 'off' }}"
       target:
         entity_id: input_boolean.d2_heater_state
+    # 30초간 아무 반응이 없으면 헛눌림으로 판단 → 잠금 해제 + 데구리 OS 푸시
+    - if:
+        - condition: template
+          value_template: "{{ wait.trigger is none }}"
+      then:
+        - action: timer.cancel
+          target:
+            entity_id: timer.d2_heater_lock
+        - action: rest_command.daeguri_push
+          data:
+            title: "⚠️ 떠호네 행보캠 · D2 보일러 반응 없음"
+            message: "스위치봇이 잘못 눌렸을 수 있습니다. 5분 보호 잠금을 해제했으니 상태를 확인 후 다시 시도해 주세요."
+            clickAction: "daeguri://climate"
+            priority: "high"
+            channel: "critical"
 
 d2_heater_sync_only:
   alias: "에바스페커 D2 상태만 수동 보정 (봇 미작동)"
@@ -86,12 +110,56 @@ cctv_send_snapshot:
       data:
         filename: "/config/www/cctv/{{ fname }}"
     - action: shell_command.prune_cctv_snapshots
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "📸 떠호네 행보캠 · CCTV 스냅샷"
         message: "{{ now().strftime('%m/%d %H:%M:%S') }} 캠핑카 CCTV 스냅샷이 저장되었습니다."
-        data:
-          image: "/local/cctv/{{ fname }}"
-          clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
-          priority: high
-          ttl: 0
+        clickAction: "daeguri://security?media=/local/cctv/{{ fname }}"
+        priority: "high"
+        channel: "critical"
+
+cctv_person_clip_and_notify:
+  alias: "CCTV 사람 감지 스냅샷 + 10초 영상 녹화 및 데구리 푸시"
+  icon: mdi:cctv
+  mode: single
+  sequence:
+    - variables:
+        ts: "{{ now().strftime('%Y-%m-%d_%H%M%S') }}"
+    - action: camera.snapshot
+      target:
+        entity_id: camera.kaempingka_live_view
+      data:
+        filename: "/config/www/cctv/{{ ts }}.jpg"
+      continue_on_error: true
+    - action: shell_command.prune_cctv_snapshots
+      continue_on_error: true
+    - action: camera.record
+      target:
+        entity_id: camera.kaempingka_live_view
+      data:
+        filename: "/config/www/cctv/{{ ts }}.mp4"
+        duration: 8
+        lookback: 2
+      continue_on_error: true
+    - action: shell_command.prune_cctv_clips
+      continue_on_error: true
+    - action: rest_command.daeguri_push
+      data:
+        title: "🚨 떠호네 행보캠 · CCTV 사람 감지"
+        message: "{{ now().strftime('%m/%d %H:%M:%S') }} 사람 감지됨 · 스냅샷 및 10초 영상 저장 완료 (탭하여 영상 보기)"
+        clickAction: "daeguri://security?media=/local/cctv/{{ ts }}.mp4"
+        priority: "high"
+        channel: "critical"
+
+fold8_test_push:
+  alias: "데구리 텍스트 테스트 푸시"
+  icon: mdi:bell-ring
+  mode: single
+  sequence:
+    - action: rest_command.daeguri_push
+      data:
+        title: "🔔 떠호네 행보캠 · 푸시 테스트"
+        message: "{{ now().strftime('%m/%d %H:%M:%S') }} 데구리 OS 푸시가 정상 수신되었습니다."
+        clickAction: "daeguri://home"
+        priority: "high"
+        channel: "default"

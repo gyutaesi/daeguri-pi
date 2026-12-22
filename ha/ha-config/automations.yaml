@@ -9,12 +9,11 @@
       for:
         minutes: 3
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "🌡️ 떠호네 행보캠 · 라즈베리파이 과열"
         message: "현재 CPU 온도가 {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_rajeuberipai_cpu_ondo') }}°C 입니다. 전기실 환기를 확인해 주세요."
-        data:
-          clickAction: "daeguri://system"
+        clickAction: "daeguri://system"
 
 - id: campink_controller_disconnect_alert
   alias: "캠핑크 컨트롤러 통신 끊김 경고"
@@ -27,12 +26,11 @@
       for:
         minutes: 2
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "⚠️ 떠호네 행보캠 · 컨트롤러 통신 끊김"
         message: "상태: {{ states('sensor.kaempingka_ddeohone_haengbokaem_kaempingkeu_keonteurolreo_yeongyeol_sangtae') }}"
-        data:
-          clickAction: "daeguri://system"
+        clickAction: "daeguri://system"
 
 - id: campink_co_detected_alert
   alias: "일산화탄소(CO) 감지 긴급 경고"
@@ -46,14 +44,13 @@
       entity_id: sensor.0xa4c1381bf345ffff_co
       above: 30
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "🚨 떠호네 행보캠 · 일산화탄소(CO) 위험!"
         message: "현재 {{ states('sensor.0xa4c1381bf345ffff_co') }} ppm 감지됨! 즉시 환기하고 히터·가스 기기를 확인해 주세요."
-        data:
-          clickAction: "daeguri://security"
-          priority: high
-          ttl: 0
+        clickAction: "daeguri://security"
+        priority: "high"
+        channel: "critical"
 
 - id: campink_outrigger_open_alert
   alias: "아웃트리거 펼쳐짐 알림"
@@ -67,12 +64,12 @@
       for:
         seconds: 3
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "⚠️ 떠호네 행보캠 · 아웃트리거 펼쳐짐"
         message: "아웃트리거가 펼쳐진 상태입니다. 이동 전 반드시 접혔는지 확인해 주세요."
-        data:
-          clickAction: "daeguri://security"
+        clickAction: "daeguri://security"
+        channel: "critical"
 
 - id: campink_zigbee_low_battery_alert
   alias: "지그비 센서 배터리 부족 알림 (15% 이하)"
@@ -87,12 +84,30 @@
         - sensor.0xa4c13846133920c5_battery
       below: 16
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "🔋 떠호네 행보캠 · 지그비 센서 배터리 부족"
         message: "{{ trigger.to_state.name }} 잔량이 {{ trigger.to_state.state }}% 입니다. 건전지를 교체해 주세요."
-        data:
-          clickAction: "daeguri://system"
+        clickAction: "daeguri://system"
+
+- id: campink_cctv_person_snapshot_alert
+  alias: "CCTV 사람 감지 스냅샷 푸시 (방범 모드)"
+  description: "CCTV 방범 모드가 켜져 있을 때 Tapo C310에 사람이 감지되면 스냅샷 저장 후 데구리 푸시 알림 전송 (1분 쿨다운)"
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.kaempingka_c310_person_detection
+      from: "off"
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.cctv_guard_mode
+      state: "on"
+  actions:
+    - action: script.cctv_person_clip_and_notify
+    - delay:
+        minutes: 1
 
 - id: campink_d2_freeze_guard_on
   alias: "동파 방지 · D2 보일러 자동 가동"
@@ -133,13 +148,12 @@
     - action: script.turn_on
       target:
         entity_id: script.d2_heater_safe_toggle
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "❄️ 떠호네 행보캠 · 동파 방지 보일러 가동"
         message: >-
           실내 최저 온도가 기준({{ states('input_number.d2_freeze_start_temp') | int }}°C) 이하로 내려가 D2 보일러를 자동 가동했습니다.
-        data:
-          clickAction: "daeguri://climate"
+        clickAction: "daeguri://climate"
 
 - id: campink_d2_freeze_guard_off
   alias: "동파 방지 · D2 보일러 자동 정지"
@@ -176,13 +190,12 @@
     - action: script.turn_on
       target:
         entity_id: script.d2_heater_safe_toggle
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "🔥 떠호네 행보캠 · 동파 방지 보일러 정지"
         message: >-
           목표 온도({{ states('input_number.d2_freeze_stop_temp') | int }}°C) 도달 또는 배터리 보호 조건으로 D2 보일러를 자동 정지했습니다.
-        data:
-          clickAction: "daeguri://climate"
+        clickAction: "daeguri://climate"
 
 - id: campink_d2_heating_on_alert
   alias: "D2 보일러 가동 시작 알림"
@@ -194,7 +207,7 @@
       from: "off"
       to: "on"
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "🔥 떠호네 행보캠 · 보일러 가동 시작"
         message: >-
@@ -205,8 +218,7 @@
           {%- if target not in ('unknown', 'unavailable', '') %} 목표 {{ target }}°C{% endif %}
           {%- if living not in ('unknown', 'unavailable', '') %} · 거실 {{ living }}°C{% endif %}
           {%- if freeze %} (동파 방지 자동화 켜짐){% endif %}
-        data:
-          clickAction: "daeguri://climate"
+        clickAction: "daeguri://climate"
 
 - id: campink_d2_heating_off_alert
   alias: "D2 보일러 정지 알림"
@@ -218,7 +230,7 @@
       from: "on"
       to: "off"
   actions:
-    - action: notify.mobile_app_poldeu8
+    - action: rest_command.daeguri_push
       data:
         title: "⏹️ 떠호네 행보캠 · 보일러 정지"
         message: >-
@@ -227,5 +239,4 @@
           D2 보일러 가동이 정지되었습니다.
           {%- if living not in ('unknown', 'unavailable', '') %} 현재 거실 {{ living }}°C{% endif %}
           {%- if freeze %} (동파 방지 자동화 켜짐){% endif %}
-        data:
-          clickAction: "daeguri://climate"
+        clickAction: "daeguri://climate"

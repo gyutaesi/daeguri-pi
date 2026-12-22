@@ -17,6 +17,7 @@ venv/
 *.env
 !*.env.example
 secrets.yaml
+*-firebase-adminsdk-*.json
 
 # ESPHome build & cache
 esphome/.esphome/
@@ -34,3 +35,6 @@ ha/zigbee2mqtt/database.db*
 ha/zigbee2mqtt/state.json
 ha/zigbee2mqtt/coordinator_backup.json
 ha/zigbee2mqtt/log/
+
+# Local Android build artifacts
+*.apk

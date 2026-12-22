@@ -9,7 +9,11 @@ import App from './App';
 registerRootComponent(App);
 
 if (Platform.OS === 'android') {
-  const { registerWidgetTaskHandler } = require('react-native-android-widget');
-  const { widgetTaskHandler } = require('./src/widgets/widgetTaskHandler');
-  registerWidgetTaskHandler(widgetTaskHandler);
+  try {
+    const { registerWidgetTaskHandler } = require('react-native-android-widget');
+    const { widgetTaskHandler } = require('./src/widgets/widgetTaskHandler');
+    registerWidgetTaskHandler(widgetTaskHandler);
+  } catch {
+    // Ignore in Expo Go where react-native-android-widget native module is unavailable
+  }
 }

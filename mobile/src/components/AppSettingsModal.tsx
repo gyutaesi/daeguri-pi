@@ -29,7 +29,8 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   onOpenConnection,
   onOpenHeroPhotos,
 }) => {
-  const { quickActionIds, appPrefs, customHeroPhotos, updateAppPrefs, status } = useCampink();
+  const { activeProfile, quickActionIds, appPrefs, customHeroPhotos, updateAppPrefs, status } =
+    useCampink();
   const connectionLabel =
     status === 'connected'
       ? 'LIVE · 연결됨'
@@ -57,7 +58,7 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
   }, [visible, appPrefs.vehicleName, appPrefs.licensePlate]);
 
   const commitTextFields = () => {
-    const trimmedName = nameDraft.trim() || '데구리';
+    const trimmedName = nameDraft.trim() || activeProfile?.name || '캠핑카';
     const trimmedPlate = plateDraft.trim();
     if (trimmedName !== appPrefs.vehicleName || trimmedPlate !== appPrefs.licensePlate) {
       updateAppPrefs({
@@ -105,7 +106,7 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
             >
               <View style={styles.connectionLabelRow}>
                 <MaterialCommunityIcons name="access-point-network" size={16} color={connectionColor} />
-                <Text style={styles.rowLabel}>Home Assistant 연결</Text>
+                <Text style={styles.rowLabel}>연결 · QR · 기능 설정</Text>
               </View>
               <View style={styles.rowRight}>
                 <Text style={[styles.rowValue, { color: connectionColor, fontWeight: '600' }]}>
@@ -123,7 +124,7 @@ export const AppSettingsModal: React.FC<AppSettingsModalProps> = ({
                 onChangeText={setNameDraft}
                 onBlur={commitTextFields}
                 onSubmitEditing={commitTextFields}
-                placeholder="데구리"
+                placeholder="예: 우리 캠핑카"
                 placeholderTextColor={COLORS.textMuted}
                 style={styles.inlineInput}
                 maxLength={18}

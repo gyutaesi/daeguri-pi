@@ -4,7 +4,7 @@ import { Pressable } from './ui/Pressable';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCampink } from '../context/CampinkContext';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
-import { CAMPINK_CHANNELS, ENTITIES } from '../types/ha';
+import { hasAnyClimateFeature, hasAnySecurityFeature } from '../utils/entityResolver';
 import { isControllerDisconnected, isD2Fault } from '../utils/alerts';
 import { summarizePackBalance } from '../utils/energy';
 import { hvacModeLabel, toFloat, toInt } from '../utils/format';
@@ -35,20 +35,34 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
   density = 'normal',
   topMargin,
 }) => {
-  const { getEntity, cabinTemps, weatherEntity, status, lowBatterySensors } = useCampink();
+  const {
+    getEntity,
+    getEntityByKey,
+    features,
+    entityOverrides,
+    campinkChannels,
+    bmsPacks,
+    cabinTemps,
+    weatherEntity,
+    status,
+    lowBatterySensors,
+  } = useCampink();
 
-  // 1. Climate summary (Living + Bunker + Boiler average + humidity)
+  const climateEnabled = hasAnyClimateFeature(features, entityOverrides);
+  const securityEnabled = hasAnySecurityFeature(features);
+
+  // 1. Climate summary
   const roomTemp = cabinTemps.average;
   const avgHumidity = cabinTemps.averageHumidity;
-  const d2Connected = getEntity(ENTITIES.d2Connected)?.state === 'on';
-  const d2Heating = getEntity(ENTITIES.d2Heating)?.state === 'on';
-  const d2Fault = getEntity(ENTITIES.d2Fault)?.state;
+  const d2Connected = features.d2Can && getEntityByKey('d2Connected')?.state === 'on';
+  const d2Heating = features.d2Can && getEntityByKey('d2Heating')?.state === 'on';
+  const d2Fault = getEntityByKey('d2Fault')?.state;
   const d2HasFault = d2Connected && isD2Fault(d2Fault);
-  const d2Target = toInt(getEntity(ENTITIES.d2TargetTemp)?.state, 23);
-  const freezeGuardOn = getEntity(ENTITIES.d2FreezeGuard)?.state === 'on';
-  const acMode = getEntity(ENTITIES.climateAc)?.state ?? 'off';
+  const d2Target = toInt(getEntityByKey('d2TargetTemp')?.state, 23);
+  const freezeGuardOn = features.d2Can && getEntityByKey('d2FreezeGuard')?.state === 'on';
+  const acMode = features.aircon ? getEntityByKey('climateAc')?.state ?? 'off' : 'off';
   const acTarget = toInt(
-    getEntity(ENTITIES.climateAc)?.attributes?.temperature as number | undefined,
+    getEntityByKey('climateAc')?.attributes?.temperature as number | undefined,
     22
   );
   const outdoorTempRaw = weatherEntity?.attributes?.temperature as number | string | undefined;
@@ -83,40 +97,42 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
     : undefined;
 
   const climateSub = [
-    `실내 ${roomTemp}°`,
+    features.zigbeeSensors.livingTemp || features.zigbeeSensors.bunkerTemp
+      ? `실내 ${roomTemp}°`
+      : null,
     avgHumidity !== null ? `습도 ${avgHumidity}%` : null,
-    d2Heating ? `보일러 ${d2Target}°` : '보일러 꺼짐',
-    acMode !== 'off' ? `에어컨 ${hvacModeLabel(acMode)} ${acTarget}°` : '에어컨 꺼짐',
+    features.d2Can ? (d2Heating ? `보일러 ${d2Target}°` : '보일러 꺼짐') : null,
+    features.aircon ? (acMode !== 'off' ? `에어컨 ${hvacModeLabel(acMode)} ${acTarget}°` : '에어컨 꺼짐') : null,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(' · ') || '공조 제어';
 
   // 2. Power & Lighting summary
-  const batteryPct = toInt(getEntity(ENTITIES.batteryTotal)?.state, 85);
-  const powerW = toInt(getEntity(ENTITIES.powerTotal)?.state, 0);
-  const pack1Charging = getEntity(ENTITIES.batteryPack1Charging)?.state === 'on';
-  const pack2Charging = getEntity(ENTITIES.batteryPack2Charging)?.state === 'on';
+  const batteryPct = toInt(getEntityByKey('batteryTotal')?.state, 0);
+  const powerW = toInt(getEntityByKey('powerTotal')?.state, 0);
+  const pack1Charging = bmsPacks[0] ? getEntity(bmsPacks[0].chargingId)?.state === 'on' : false;
+  const pack2Charging = bmsPacks[1] ? getEntity(bmsPacks[1].chargingId)?.state === 'on' : false;
   const isCharging = powerW > 5 || pack1Charging || pack2Charging;
-  const inverterOn = getEntity(ENTITIES.switchInverter)?.state === 'on';
-  const inverter2kOn = getEntity(ENTITIES.switchInverter2k)?.state === 'on';
+  const inverterOn = features.campinkController && getEntityByKey('switchInverter')?.state === 'on';
+  const inverter2kOn = features.campinkController && getEntityByKey('switchInverter2k')?.state === 'on';
 
-  const pack1 = toInt(getEntity(ENTITIES.batteryPack1)?.state, batteryPct);
-  const pack2 = toInt(getEntity(ENTITIES.batteryPack2)?.state, batteryPct);
-  const pack1Temp = toInt(getEntity(ENTITIES.batteryPack1Temp)?.state, 18);
-  const pack2Temp = toInt(getEntity(ENTITIES.batteryPack2Temp)?.state, 18);
-  const pack1DeltaMv = Math.round(toFloat(getEntity(ENTITIES.batteryPack1DeltaCell)?.state, 0.004) * 1000);
-  const pack2DeltaMv = Math.round(toFloat(getEntity(ENTITIES.batteryPack2DeltaCell)?.state, 0.005) * 1000);
-  const packBalance = summarizePackBalance(
-    pack1,
-    pack2,
-    pack1Temp,
-    pack2Temp,
-    pack1DeltaMv,
-    pack2DeltaMv
-  );
+  const hasTwoPacks = bmsPacks.length === 2;
+  const pack1 = hasTwoPacks ? toInt(getEntity(bmsPacks[0].socId)?.state, batteryPct) : batteryPct;
+  const pack2 = hasTwoPacks ? toInt(getEntity(bmsPacks[1].socId)?.state, batteryPct) : batteryPct;
+  const pack1Temp = hasTwoPacks ? toInt(getEntity(bmsPacks[0].tempId)?.state, 18) : 18;
+  const pack2Temp = hasTwoPacks ? toInt(getEntity(bmsPacks[1].tempId)?.state, 18) : 18;
+  const pack1DeltaMv = hasTwoPacks
+    ? Math.round(toFloat(getEntity(bmsPacks[0].deltaCellId)?.state, 0.004) * 1000)
+    : 0;
+  const pack2DeltaMv = hasTwoPacks
+    ? Math.round(toFloat(getEntity(bmsPacks[1].deltaCellId)?.state, 0.005) * 1000)
+    : 0;
+  const packBalance = hasTwoPacks
+    ? summarizePackBalance(pack1, pack2, pack1Temp, pack2Temp, pack1DeltaMv, pack2DeltaMv)
+    : { ok: true };
 
   const powerBadge: MenuBadge | undefined =
-    batteryPct <= 20 && !isCharging
+    features.bms && batteryPct <= 20 && !isCharging
       ? {
           icon: 'battery-alert-variant-outline',
           label: '배터리 부족',
@@ -124,7 +140,7 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
           bg: COLORS.dangerSoft,
           border: COLORS.dangerBorder,
         }
-      : !packBalance.ok
+      : hasTwoPacks && !packBalance.ok
       ? {
           icon: 'scale-unbalanced',
           label: '밸런스 주의',
@@ -166,15 +182,20 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
         }
       : undefined;
 
-  const activeChannels = CAMPINK_CHANNELS.filter((c) => getEntity(c.entityId)?.state === 'on').length;
-  const powerSub = `배터리 ${batteryPct}% · ${CAMPINK_CHANNELS.length}구 중 ${activeChannels}개 켜짐`;
+  const activeChannels = campinkChannels.filter((c) => getEntity(c.entityId)?.state === 'on').length;
+  const powerSubParts = [
+    features.bms ? `배터리 ${batteryPct}%` : null,
+    campinkChannels.length > 0 ? `${campinkChannels.length}구 중 ${activeChannels}개 켜짐` : null,
+  ].filter(Boolean);
+  const powerSub = powerSubParts.length > 0 ? powerSubParts.join(' · ') : '전원 · 시나리오';
 
   // 3. Security & Safety summary
-  const cameraOn = getEntity(ENTITIES.cameraPower)?.state !== 'off';
-  const guardOn = getEntity(ENTITIES.cctvGuardMode)?.state === 'on';
-  const outriggerExtended = getEntity(ENTITIES.doorContact)?.state === 'on';
-  const coAlarm = getEntity(ENTITIES.coAlarm)?.state === 'on';
-  const coPpm = toInt(getEntity(ENTITIES.coPpm)?.state, 0);
+  const cameraOn = features.cctv && getEntityByKey('cameraPower')?.state !== 'off';
+  const guardOn = features.cctv && getEntityByKey('cctvGuardMode')?.state === 'on';
+  const outriggerExtended =
+    features.zigbeeSensors.outrigger && getEntityByKey('doorContact')?.state === 'on';
+  const coAlarm = features.zigbeeSensors.co && getEntityByKey('coAlarm')?.state === 'on';
+  const coPpm = toInt(getEntityByKey('coPpm')?.state, 0);
 
   const securityBadge: MenuBadge | undefined = coAlarm
     ? {
@@ -192,7 +213,7 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
         bg: COLORS.dangerSoft,
         border: COLORS.dangerBorder,
       }
-    : !cameraOn
+    : features.cctv && !cameraOn
     ? {
         icon: 'video-off-outline',
         label: '카메라 꺼짐',
@@ -214,14 +235,24 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
     ? `CO 경보 (${coPpm}ppm) · 즉시 확인`
     : outriggerExtended
     ? '아웃트리거 펼쳐짐 · 출발 전 확인'
-    : `CCTV ${guardOn ? '방범 켜짐' : '방범 꺼짐'} · 아웃트리거 접힘 · CO 정상`;
+    : [
+        features.cctv ? (guardOn ? 'CCTV 방범 켜짐' : 'CCTV 방범 꺼짐') : null,
+        features.zigbeeSensors.outrigger ? '아웃트리거 접힘' : null,
+        features.zigbeeSensors.co ? 'CO 정상' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ') || '안전 모니터링';
 
   // 4. Server & System summary
-  const piCpu = toInt(getEntity(ENTITIES.piCpuTemp)?.state, 46);
+  const piCpuRaw = getEntityByKey('piCpuTemp')?.state;
+  const piCpu = piCpuRaw !== undefined ? toInt(piCpuRaw, 0) : null;
   const electricTemp = cabinTemps.electricRoomTemp;
   const electricOverheat = electricTemp !== null && electricTemp >= 40;
-  const controllerState = getEntity(ENTITIES.controllerStatus)?.state;
-  const controllerDisconnected = isControllerDisconnected(controllerState);
+  const controllerState = features.campinkController
+    ? getEntityByKey('controllerStatus')?.state
+    : undefined;
+  const controllerDisconnected =
+    features.campinkController && isControllerDisconnected(controllerState);
   const haStatusShort =
     status === 'connected'
       ? 'HA 연결됨'
@@ -240,7 +271,7 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
           bg: COLORS.dangerSoft,
           border: COLORS.dangerBorder,
         }
-      : piCpu >= 70
+      : piCpu !== null && piCpu >= 70
       ? {
           icon: 'thermometer-alert',
           label: 'CPU 과열',
@@ -266,14 +297,22 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
         }
       : undefined;
 
-  const electricPart = electricTemp !== null ? ` · 전기실 ${electricTemp}°C` : '';
-  const systemSub = controllerDisconnected
-    ? `${haStatusShort} · RPi ${piCpu}°C${electricPart} · 컨트롤러 끊김`
-    : lowBatterySensors.length > 0
-    ? `${haStatusShort} · RPi ${piCpu}°C${electricPart} · 센서 저전압 ${lowBatterySensors.length}건`
-    : `${haStatusShort} · RPi ${piCpu}°C${electricPart} · 컨트롤러 정상`;
+  const systemSub = [
+    haStatusShort,
+    piCpu !== null ? `CPU ${piCpu}°C` : null,
+    electricTemp !== null ? `전기실 ${electricTemp}°C` : null,
+    controllerDisconnected
+      ? '컨트롤러 끊김'
+      : lowBatterySensors.length > 0
+      ? `센서 저전압 ${lowBatterySensors.length}건`
+      : features.campinkController
+      ? '컨트롤러 정상'
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  const rows: {
+  const allRows: {
     key: DetailSection;
     icon: keyof typeof MaterialCommunityIcons.glyphMap;
     iconColor: string;
@@ -333,19 +372,19 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
       key: 'system',
       icon: 'server',
       iconColor:
-        status === 'error' || controllerDisconnected || piCpu >= 70 || electricOverheat
+        status === 'error' || controllerDisconnected || (piCpu !== null && piCpu >= 70) || electricOverheat
           ? COLORS.danger
           : lowBatterySensors.length > 0
           ? COLORS.warn
           : COLORS.active,
       iconBg:
-        status === 'error' || controllerDisconnected || piCpu >= 70 || electricOverheat
+        status === 'error' || controllerDisconnected || (piCpu !== null && piCpu >= 70) || electricOverheat
           ? COLORS.dangerSoft
           : lowBatterySensors.length > 0
           ? COLORS.warnSoft
           : COLORS.activeSoft,
       iconBorder:
-        status === 'error' || controllerDisconnected || piCpu >= 70 || electricOverheat
+        status === 'error' || controllerDisconnected || (piCpu !== null && piCpu >= 70) || electricOverheat
           ? COLORS.dangerBorder
           : lowBatterySensors.length > 0
           ? COLORS.warnBorder
@@ -353,9 +392,16 @@ export const FlatMenuList: React.FC<FlatMenuListProps> = ({
       title: '서버 · 시스템',
       badge: systemBadge,
       subtitle: systemSub,
-      subtitleAlert: status === 'error' || controllerDisconnected || piCpu >= 70 || electricOverheat,
+      subtitleAlert:
+        status === 'error' || controllerDisconnected || (piCpu !== null && piCpu >= 70) || electricOverheat,
     },
   ];
+
+  const rows = allRows.filter((row) => {
+    if (row.key === 'climate') return climateEnabled;
+    if (row.key === 'security') return securityEnabled;
+    return true;
+  });
 
   const listGap = density === 'dense' ? 7 : density === 'compact' ? 9 : 11;
   const listMarginTop =
